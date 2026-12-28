@@ -615,7 +615,7 @@ function renderSettings() {
         .map(([v, t]) => `<option value="${v}" ${settings.theme === v ? 'selected' : ''}>${t}</option>`)
         .join('')}</select></label>
     <h3>Spielstand</h3>
-    <p class="fine">Dein Fortschritt liegt nur auf diesem Gerät. Zum Übertragen hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt, nichts geht verloren.</p>
+    <p class="fine">Dein Fortschritt liegt nur auf diesem Gerät. Zum Übertragen hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt. Hast du dasselbe Rätsel auf beiden angefangen, gilt der neuere Stand.</p>
     <div class="backup">
       <button data-export>Sichern</button>
       <button data-import>Laden</button>
