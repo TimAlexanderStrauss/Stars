@@ -1,31 +1,81 @@
 rules_version = '2';
 
-// Kein Login: Wer einen Code kennt, darf genau diesen Eintrag lesen und ändern.
-// Codes lassen sich weder auflisten noch erraten.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Spielstand eines Profils (Code mit 16 Zeichen)
-    match /saves/{code} {
-      allow get, delete: if code.matches('[0-9A-HJKMNP-TV-Z]{16}');
-      allow create, update: if code.matches('[0-9A-HJKMNP-TV-Z]{16}')
+    function me() {
+      return request.auth.uid;
+    }
+    function isName(name) {
+      return name is string && name.size() > 0 && name.size() <= 20;
+    }
+    function isCode(code) {
+      return code.matches('[0-9A-HJKMNP-TV-Z]{8}');
+    }
+    function pair(a, b) {
+      return a < b ? a + '_' + b : b + '_' + a;
+    }
+    function areFriends(a, b) {
+      return get(/databases/$(database)/documents/friends/$(pair(a, b))).data.state == 'accepted';
+    }
+
+    // Spielstand: nur für das eigene Konto
+    match /saves/{uid} {
+      allow get, delete: if me() == uid;
+      allow create, update: if me() == uid
         && request.resource.data.keys().hasOnly(['data', 'updated'])
         && request.resource.data.data is string
         && request.resource.data.data.size() < 900000
         && request.resource.data.updated is int;
     }
 
-    // Zeiten in einer Runde mit Freunden (Code mit 10 Zeichen)
-    match /rounds/{code}/players/{player} {
-      allow read, delete: if code.matches('[0-9A-HJKMNP-TV-Z]{10}');
-      allow create, update: if code.matches('[0-9A-HJKMNP-TV-Z]{10}')
-        && player.matches('[0-9a-f]{24}')
-        && request.resource.data.keys().hasOnly(['name', 'days', 'updated'])
-        && request.resource.data.name is string
-        && request.resource.data.name.size() <= 20
-        && request.resource.data.days is string
-        && request.resource.data.days.size() < 20000
+    // Name und Zeiten: für einen selbst und bestätigte Freunde
+    match /players/{uid} {
+      allow get: if me() == uid || areFriends(me(), uid);
+      allow delete: if me() == uid;
+      allow create, update: if me() == uid
+        && request.resource.data.keys().hasOnly(['name', 'code', 'results', 'updated'])
+        && isName(request.resource.data.name)
+        && isCode(request.resource.data.code)
+        && request.resource.data.results is string
+        && request.resource.data.results.size() < 300000
         && request.resource.data.updated is int;
+    }
+
+    // Freundescode: Angemeldete können ihn nachschlagen, aber nicht auflisten
+    match /codes/{code} {
+      allow get: if me() != null;
+      allow create: if isCode(code) && ownCode();
+      allow update: if resource.data.uid == me() && ownCode();
+      allow delete: if resource.data.uid == me();
+
+      function ownCode() {
+        return request.resource.data.keys().hasOnly(['uid', 'name'])
+          && request.resource.data.uid == me()
+          && isName(request.resource.data.name);
+      }
+    }
+
+    // Freundschaft: Einer fragt an, nur der andere kann annehmen
+    match /friends/{id} {
+      allow read, delete: if me() in resource.data.members;
+      allow create: if request.resource.data.keys().hasOnly(['members', 'from', 'fromName', 'toName', 'state'])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] is string
+        && request.resource.data.members[1] is string
+        && request.resource.data.members[0] != request.resource.data.members[1]
+        && id == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && id == pair(request.resource.data.members[0], request.resource.data.members[1])
+        && me() in request.resource.data.members
+        && request.resource.data.from == me()
+        && isName(request.resource.data.fromName)
+        && isName(request.resource.data.toName)
+        && request.resource.data.state == 'pending';
+      allow update: if me() in resource.data.members
+        && resource.data.from != me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+        && request.resource.data.state == 'accepted';
     }
   }
 }
