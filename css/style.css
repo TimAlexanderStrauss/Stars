@@ -21,6 +21,10 @@
   --tint: #fff0bd;
   --alarm: #d02c4a;
   --alarm-soft: #ffdbe1;
+  --day: #ffd86b;
+  --night: #3b4a96;
+  --track: #2b7bd3;
+  --focus: #8a4fe0;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -38,6 +42,10 @@
     --tint: #3f4163;
     --alarm: #ff8397;
     --alarm-soft: #5b2743;
+    --day: #f6c945;
+    --night: #5a6ee0;
+    --track: #6db3ff;
+    --focus: #c9a6ff;
   }
 }
 :root[data-theme='dark'] {
@@ -55,6 +63,10 @@
   --tint: #3f4163;
   --alarm: #ff8397;
   --alarm-soft: #5b2743;
+  --day: #f6c945;
+  --night: #5a6ee0;
+  --track: #6db3ff;
+  --focus: #c9a6ff;
 }
 
 *,
@@ -243,6 +255,98 @@ button:disabled {
   margin-right: -0.5rem;
 }
 
+/* Umschalter zwischen den Spielen */
+.games {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: 0.25rem 0 1.25rem;
+  padding: 0.3rem;
+  border-radius: 1.2rem;
+  background: var(--sky-deep);
+}
+.games a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.5rem 0 0.45rem;
+  border-radius: 0.95rem;
+  font-size: clamp(0.75rem, 3.5vw, 0.9375rem);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.games a[aria-current] {
+  background: var(--paper);
+  font-weight: 600;
+}
+.emblem {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.games .done::before {
+  content: '';
+  position: absolute;
+  top: 0.4rem;
+  left: calc(50% + 0.85rem);
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.games .done::after {
+  content: '';
+  position: absolute;
+  top: 0.6rem;
+  left: calc(50% + 1.23rem);
+  width: 0.38rem;
+  height: 0.62rem;
+  border: solid var(--sky);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(42deg);
+}
+.e-star {
+  fill: var(--star);
+  stroke: var(--star-edge);
+  stroke-width: 2.6;
+  stroke-linejoin: round;
+}
+.e-day,
+.day-area {
+  fill: var(--day);
+}
+.e-night,
+.night-area {
+  fill: var(--night);
+}
+.e-dot {
+  fill: #fff;
+}
+.e-line,
+.e-track,
+.e-grid {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.6;
+}
+.e-track {
+  stroke: var(--track);
+  stroke-width: 5;
+}
+.e-planet {
+  fill: var(--star);
+  stroke: var(--star-edge);
+  stroke-width: 2.6;
+}
+.e-full {
+  fill: var(--ink);
+}
+.e-grid {
+  stroke: var(--ink-soft);
+  stroke-width: 1;
+}
+
 .week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -294,7 +398,7 @@ a.day {
   height: 2.15rem;
   overflow: visible;
 }
-.mini path {
+.mini:not(.blocks) path {
   fill: none;
   stroke: var(--ink-soft);
   stroke-width: 0.18;
@@ -303,6 +407,15 @@ a.day {
   fill: var(--star);
   stroke: var(--star-edge);
   stroke-width: 0.16;
+}
+.mini.blocks {
+  border-radius: 0.3rem;
+  overflow: hidden;
+}
+.mini.orbit path {
+  stroke: var(--track);
+  stroke-width: 0.5;
+  stroke-linejoin: round;
 }
 
 .levels {
@@ -503,13 +616,13 @@ footer {
   position: absolute;
   inset: 0.55%;
   display: grid;
-  grid-template-rows: repeat(9, 1fr);
+  grid-template-rows: repeat(var(--n, 9), minmax(0, 1fr));
   touch-action: none;
   cursor: pointer;
 }
 .row {
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(var(--n, 9), minmax(0, 1fr));
 }
 .cell {
   position: relative;
@@ -603,6 +716,160 @@ footer {
   }
 }
 
+/* Gemeinsames für Tag & Nacht, Umlaufbahn und Fernrohr */
+.fifth {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 6;
+}
+.marks-x {
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.marks-x.faint {
+  opacity: 0.45;
+}
+
+/* Tag & Nacht */
+.play-tagnacht .cells {
+  font-size: calc(var(--size) / var(--n) * 0.5);
+}
+.cell b {
+  font-weight: 600;
+  line-height: 1;
+}
+.cell.day b,
+.figure-svg .on-day {
+  color: #16244d;
+  fill: #16244d;
+}
+.cell.night b,
+.figure-svg .on-night {
+  color: #fff;
+  fill: #fff;
+}
+.cell.ready b {
+  opacity: 0.45;
+}
+.cell.ghost.day {
+  background: color-mix(in srgb, var(--day) 45%, transparent);
+}
+.cell.ghost.night {
+  background: color-mix(in srgb, var(--night) 45%, transparent);
+}
+.cell.given::before {
+  content: '';
+  position: absolute;
+  right: 9%;
+  bottom: 9%;
+  width: 11%;
+  height: 11%;
+  border-radius: 50%;
+  background: #16244d;
+  opacity: 0.55;
+}
+.cell.given.night::before {
+  background: #fff;
+}
+.wrong-area {
+  fill: var(--alarm);
+  fill-opacity: 0.55;
+}
+.outline {
+  fill: none;
+  stroke: var(--focus);
+  stroke-width: 11;
+  stroke-linecap: round;
+  stroke-dasharray: 2 20;
+}
+.stars circle {
+  fill: #fff;
+}
+.colors {
+  shape-rendering: crispEdges;
+}
+
+/* Umlaufbahn */
+.dots {
+  fill: var(--hair);
+}
+.track {
+  fill: none;
+  stroke: var(--track);
+  stroke-width: 28;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.track.ghost {
+  opacity: 0.4;
+}
+.track.bad {
+  stroke: var(--alarm);
+}
+.walls {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 15;
+  stroke-linecap: round;
+}
+.rock {
+  fill: var(--ink-soft);
+}
+.rock circle {
+  fill: var(--paper);
+  opacity: 0.35;
+}
+.aim {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 6;
+}
+.aim.wrong {
+  stroke: var(--alarm);
+}
+
+/* Fernrohr */
+.play-bild {
+  /* Kleine Felder: Das Brett darf fast bis an den Rand. */
+  --size: min(100vw - 0.9rem, 100dvh - 16.5rem, 50rem);
+  width: min(100vw, var(--size) + 2rem);
+}
+.play-bild .board {
+  width: var(--size);
+  margin-inline: calc((100% - var(--size)) / 2);
+}
+.filled {
+  fill: var(--ink);
+}
+.filled.ghost {
+  opacity: 0.45;
+}
+.cross-lines {
+  fill: var(--sky-deep);
+  opacity: 0.6;
+}
+.clues text,
+.figure-svg text {
+  fill: var(--ink);
+  font-weight: 500;
+  text-anchor: middle;
+}
+.clues text {
+  font-size: 54px;
+  dominant-baseline: central;
+}
+.clue.active text {
+  font-weight: 700;
+}
+.clue.ready text {
+  opacity: 0.35;
+}
+.clue.error text {
+  fill: var(--alarm);
+}
+
 /* Gelöst: aus den Sternen wird ein Sternbild */
 .solved .cells {
   cursor: default;
@@ -641,6 +908,59 @@ footer {
   }
 }
 
+/* Ohne Zahlen am Rand rückt das Bild in die Mitte. */
+.play-bild .board.solved {
+  transform: translate(calc(var(--gutter) / -2), calc(var(--gutter) / -2));
+}
+.play-bild .board.celebrate {
+  transition: transform 0.9s 0.3s;
+}
+.solved .grid-lines,
+.solved .clues,
+.solved .dots {
+  opacity: 0;
+}
+.play-tagnacht .solved .thin {
+  opacity: 0;
+}
+.solved .filled {
+  opacity: 0;
+}
+.figure .orbit {
+  stroke: var(--track);
+  stroke-width: 28;
+  stroke-linejoin: round;
+}
+.celebrate .figure .orbit {
+  animation: draw 1.6s ease-in-out both;
+}
+.planet circle {
+  fill: var(--star);
+  stroke: var(--star-edge);
+  stroke-width: 6;
+}
+.planet ellipse {
+  fill: none;
+  stroke: var(--star-edge);
+  stroke-width: 6;
+}
+.celebrate .stars circle {
+  animation: rise 0.5s calc(0.2s + var(--k) * 0.09s) ease-out both;
+}
+.celebrate .colors path {
+  animation: rise 0.4s calc(var(--k) * 0.045s) ease-out both;
+}
+.celebrate .grid-lines,
+.celebrate .clues,
+.celebrate .filled {
+  transition: opacity 0.9s 0.3s;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+  }
+}
+
 .panel {
   margin-top: 0.9rem;
 }
@@ -650,7 +970,7 @@ footer {
 }
 .modes {
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(var(--count, 3), auto);
   justify-content: stretch;
   padding: 0.25rem;
   gap: 0.25rem;
@@ -684,6 +1004,23 @@ footer {
   width: 1.15rem;
   height: 1.15rem;
   border-radius: 0.35rem;
+}
+.swatch.both {
+  background: linear-gradient(115deg, var(--day) 50%, var(--night) 50%);
+}
+.swatch.day {
+  background: var(--day);
+}
+.swatch.night {
+  background: var(--night);
+}
+.swatch.full {
+  background: var(--ink);
+}
+.swatch.track {
+  width: 1.7rem;
+  height: 0.5rem;
+  background: var(--track);
 }
 .swatch.one {
   background: var(--mark-one);
@@ -827,6 +1164,26 @@ kbd {
   stroke: var(--star-edge);
   stroke-width: 1.8;
   stroke-linejoin: round;
+}
+.figure-svg text {
+  font-size: 54px;
+  dominant-baseline: central;
+}
+.figure-svg .track {
+  stroke-width: 0.28;
+}
+.figure-svg .walls {
+  stroke-width: 0.15;
+}
+.figure-svg .marks-x {
+  stroke-width: 0.07;
+}
+.tricks.wide figure {
+  grid-template-columns: 1fr;
+  gap: 0.35rem;
+}
+.tricks.wide .figure-svg {
+  max-width: 19rem;
 }
 .figure-svg .cross {
   fill: none;
@@ -988,6 +1345,12 @@ summary {
 }
 summary small {
   margin-left: 1rem;
+}
+#compare h3 small {
+  margin-left: 0.4rem;
+  color: var(--ink-soft);
+  font-size: 0.9375rem;
+  font-weight: 500;
 }
 .compare-table {
   width: 100%;

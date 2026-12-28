@@ -11,6 +11,7 @@ globalThis.localStorage = new Proxy(
   { ownKeys: () => [...memory.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }
 );
 const store = await import('../js/store.js');
+const { hrefOf, makeId, parseId } = await import('../js/ids.js');
 
 const board = '.'.repeat(80) + '*' + '0'.repeat(81);
 const stars = Array.from({ length: 18 }, (_, i) => i);
@@ -86,4 +87,50 @@ test('Zeiten von Freunden: Unsinn wird aussortiert', () => {
   assert.deepEqual(store.cleanResults(text), { 'leicht-3': [50, 1], 'tag-2026-12-28': [9, 0], 'schwer-1': [0, 0] });
   assert.deepEqual(store.cleanResults('kaputt'), {});
   assert.deepEqual(store.cleanResults(undefined), {});
+});
+
+test('Kennungen führen eindeutig zu Spiel, Stufe und Adresse', () => {
+  for (const [id, href] of [
+    ['leicht-12', '#/leicht/12'],
+    ['tag-2026-12-28', '#/tag/2026-12-28'],
+    ['bahn.leicht-12', '#/bahn/leicht/12'],
+    ['bild.tag-2026-12-28', '#/bild/tag/2026-12-28'],
+  ]) {
+    const { game, kind, value } = parseId(id);
+    assert.equal(makeId(game, kind, value), id);
+    assert.equal(hrefOf(id), href);
+  }
+  for (const bad of ['stern.leicht-1', 'bahn-leicht-1', 'foo.leicht-1', 'bahn.leicht-', 'bahn.tag-1']) assert.equal(parseId(bad), null);
+});
+
+test('neue Spiele: Zwischenstände und Lösungen überstehen Sichern und Laden', () => {
+  memory.clear();
+  const half = { board: '1'.padEnd(60, '0'), undo: ['0'.repeat(60)], seconds: 12, hints: 1, at: 7 };
+  put('game.bahn.leicht-1', half);
+  put('game.tagnacht.experte-3', { stars: 1, seconds: 80, hints: 0, first: [80, 0], at: 8 });
+  put('game.bild.tag-2026-12-28', { stars: 1, seconds: 70, hints: 0, first: [70, 0], at: 8 });
+  put('progress.tagnacht.experte', { current: 3, solved: [3], best: 80, at: 8 });
+  const file = store.exportAll();
+  memory.clear();
+  put('game.leicht-1', { board, undo: [], seconds: 5, hints: 0, at: 99 });
+  assert.equal(store.importAll(file), true);
+  assert.equal(store.loadGame('bahn.leicht-1').board, half.board);
+  assert.equal(store.loadGame('leicht-1').seconds, 5, 'gleiche Nummer, anderes Spiel');
+  assert.deepEqual([...store.loadProgress('tagnacht.experte').solved], [3]);
+  assert.deepEqual([...store.loadProgress('experte').solved], []);
+  assert.deepEqual(store.results(), { 'tagnacht.experte-3': [80, 0], 'bild.tag-2026-12-28': [70, 0] });
+});
+
+test('neue Spiele: fremde Inhalte werden verworfen', () => {
+  memory.clear();
+  const data = {
+    'game.bahn.leicht-1': { board: '3'.repeat(60) },
+    'game.bild.leicht-1': { board: '1'.repeat(63) },
+    'game.tagnacht.leicht-1': { stars },
+    'game.leicht-1': { stars: 1 },
+    'game.foo.leicht-1': { stars: 1 },
+    'progress.foo.leicht': { solved: [1] },
+  };
+  store.importAll(JSON.stringify({ app: 'stars', data }));
+  assert.deepEqual([...memory.keys()], []);
 });

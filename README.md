@@ -1,6 +1,13 @@
 # Stars
 
-Sternenrätsel für Handy und Browser: In jeder Zeile, jeder Spalte und jeder Region liegen genau zwei Sterne, und Sterne berühren sich nie.
+Vier Logikrätsel für Handy und Browser, jeden Tag neu und in vier Schwierigkeiten:
+
+| Spiel | Ziel |
+| --- | --- |
+| **Sterne** | In jeder Zeile, Spalte und Region liegen genau zwei Sterne, und Sterne berühren sich nie. |
+| **Tag & Nacht** | Jedes Feld wird hell oder dunkel. Jede Fläche enthält genau eine Zahl, und die nennt ihre Größe. |
+| **Umlaufbahn** | Eine einzige geschlossene Bahn führt durch jedes freie Feld. |
+| **Fernrohr** | Zahlen am Rand verraten die gefüllten Blöcke. Am Ende erscheint ein farbiges Bild. |
 
 **Spielen:** https://timalexanderstrauss.github.io/Stars/
 
@@ -8,10 +15,10 @@ Am Handy über „Zum Home-Bildschirm“ installieren, dann läuft es wie eine A
 
 ## Was drin ist
 
-- Vier Schwierigkeiten mit je 1.000 Rätseln (danach gedreht und gespiegelt, zusammen je 8.000 Nummern)
-- Ein Tagesrätsel, das von Montag (leicht) bis Sonntag (Experte) schwerer wird
+- Je Spiel ein Tagesrätsel, das von Montag (leicht) bis Sonntag (Experte) schwerer wird
+- Dazu freies Spiel mit durchnummerierten Rätseln in vier Stufen
 - Tipps, die den nächsten logischen Schritt begründen
-- Zwei Markierfarben, Rückgängig, Zeit, helles und dunkles Design
+- Rückgängig, Zeit, helles und dunkles Design, Bedienung mit Finger, Maus oder Tastatur
 - Gelöste Rätsel und Zwischenstände werden bei jedem Zug auf dem Gerät gespeichert
 - Optional: automatischer Abgleich zwischen Geräten und Zeitenvergleich mit Freunden, wenn man sich anmeldet
 - Spielstand als Datei sichern und auf einem anderen Gerät laden, beide Stände werden zusammengeführt
@@ -36,7 +43,7 @@ Die Anmeldung läuft über die ganze Seite statt über ein Popup, weil Popups in
 
 ## Wie die Schwierigkeit entsteht
 
-Jedes Rätsel hat genau eine Lösung. Ein Löser, der nur begründbare Schritte macht, spielt es durch, und die schwerste nötige Technik bestimmt die Stufe:
+Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Ein Löser, der nur begründbare Schritte macht, spielt es durch, und was er dafür braucht, bestimmt die Stufe. Bei den Sternen:
 
 | Stufe | Nötig ist |
 | --- | --- |
@@ -45,16 +52,36 @@ Jedes Rätsel hat genau eine Lösung. Ein Löser, der nur begründbare Schritte 
 | Schwer | 2 bis 5 kurze Widerspruchsketten |
 | Experte | 8 bis 16 Widerspruchsketten, teils länger |
 
+„Tag & Nacht“ und „Umlaufbahn“ wachsen von 6 × 6 bis 9 × 9 Felder und brauchen dabei immer mehr Gedankenketten (`levelFits` in `tools/*-maker.mjs`). „Fernrohr“ wächst von 8 × 8 bis 15 × 15 und geht immer Reihe für Reihe auf.
+
+## Vorrat
+
+| Spiel | Rätsel je Stufe | gedreht und gespiegelt |
+| --- | --- | --- |
+| Sterne | 1.200 | 8-fach |
+| Tag & Nacht | 160 | 16-fach (auch Farben getauscht) |
+| Umlaufbahn | 400 | 8-fach |
+| Fernrohr | 295 bis 349 Motive | nur gespiegelt |
+
+Ein Teil davon ist für die Tagesrätsel reserviert. Beim „Fernrohr“ kehren Motive deshalb am ehesten wieder.
+
 ## Entwicklung
 
 Reines HTML, CSS und JavaScript ohne Build-Schritt.
 
 ```sh
 npm start               # http://localhost:8000
-npm test                # prüft alle 4.800 Rätsel und die Spiellogik
+npm test                # prüft alle Rätsel und die Spiellogik
 npm run generate 1200   # erzeugt js/puzzles.js neu (ändert auch die Tagesrätsel)
+npm run generate:games orbit 400      # Vorrat für „Umlaufbahn“
+npm run generate:games daynight 160   # Vorrat für „Tag & Nacht“
 ```
+
+Jedes Spiel besteht aus Regeln und Löser (`js/games/orbit.js`), Oberfläche (`orbit-play.js`) und Vorrat (`orbit-pool.js`). Rahmen, Speichern, Tipps und Vergleich mit Freunden sind für alle gleich. Die Bilder für „Fernrohr“ macht `tools/pictures.py` aus Noto Emoji.
 
 ## Hinweis
 
-Privates Fanprojekt nach dem Spielprinzip „Star Battle“, angeregt durch [Stars von Inkwell Games](https://inkwellgames.com/games/stars). Es gibt keine Verbindung zu Inkwell Games. Rätsel, Grafik und Code sind eigenständig. Schrift: Jost (SIL Open Font License, siehe `fonts/OFL.txt`).
+Privates Fanprojekt, angeregt durch [Inkwell Games](https://inkwellgames.com). Es gibt keine Verbindung zu Inkwell Games. Die Spielprinzipien sind altbekannte Rätselarten (Star Battle, Nurikabe-Verwandte, Rundwege, Nonogramme), Rätsel, Namen, Grafik und Code sind eigenständig.
+
+- Schrift: Jost (SIL Open Font License, siehe `fonts/OFL.txt`)
+- Bildmotive im „Fernrohr“: verkleinert und bearbeitet nach [Noto Emoji](https://github.com/googlefonts/noto-emoji) von Google (Apache License 2.0, siehe `licenses/noto-emoji-APACHE-2.0.txt`)

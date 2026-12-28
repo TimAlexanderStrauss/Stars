@@ -7,7 +7,7 @@ import {
 } from '../../js/engine.js';
 import { CODE_LENGTH, POOLS } from '../../js/puzzles.js';
 import { makeHint } from '../../js/hints.js';
-import { numbered } from '../../js/library.js';
+import { library } from '../../js/games/star-play.js';
 
 export function checkPool(level) {
   test(`${level}: genau eine Lösung, logisch lösbar, richtige Stufe`, () => {
@@ -29,7 +29,7 @@ export function checkPool(level) {
 
   test(`${level}: Tipps führen fehlerfrei zur Lösung`, () => {
     for (let n = 1; n <= 60; n++) {
-      const regions = numbered(level, n);
+      const regions = library.numbered(level, n);
       const groups = buildGroups(regions);
       const solution = solve(regions, 1)[0];
       const isStar = new Set(solution);

@@ -1,35 +1,18 @@
+import { GAMES, gameOf } from './games.js';
+import { Game } from './game.js';
+import { comparison, rivalList, weekTable } from './friends.js';
+import { GAME_KEYS, LEVELS, hrefOf, makeId, parseId, progressName } from './ids.js';
+import { FIRST_DAY, LEVEL_NAMES, dailyLevel, fromKey, toKey, weekOf } from './library.js';
 import {
-  CELLS, EMPTY, STAR, CROSS, STARS, N, buildGroups, conflicts, directCrosses, isSolved, solve,
-} from './engine.js';
-import { Board, figure, icon, miniConstellation } from './board.js';
-import { makeHint } from './hints.js';
-import {
-  FIRST_DAY, LEVEL_NAMES, daily, dailyLevel, fromKey, numbered, toKey, totalNumbers, weekOf,
-} from './library.js';
-import {
-  clearAll, exportAll, importAll, isOpen, lastOpen, loadFriends, loadGame, loadProgress, loadSession, results,
-  saveGame, saveInvite, saveProgress, saveSettings, settings,
+  clearAll, exportAll, importAll, isOpen, lastOpen, loadFriends, loadGame, loadProgress, loadSession, saveInvite,
+  saveProgress, saveSettings, settings,
 } from './store.js';
 import * as online from './online.js';
 import { googleAnswer } from './auth.js';
-import { escape, renderProfile, setupProfile } from './profile.js';
+import { renderProfile, setupProfile } from './profile.js';
+import { dateText, formatTime, icon } from './text.js';
 
 const view = document.getElementById('view');
-const LEVEL_TEXT = {
-  leicht: 'Ohne Vorausdenken lösbar',
-  mittel: 'Reihen zusammenzählen, Sackgassen sehen',
-  schwer: 'Ab und zu ein paar Züge vorausdenken',
-  experte: 'Lange Gedankenketten',
-};
-const HISTORY = 80;
-
-const formatTime = (s) => {
-  const p = (n) => String(n).padStart(2, '0');
-  const h = Math.floor(s / 3600);
-  const m = Math.floor(s / 60) % 60;
-  return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
-};
-const dateText = (d, opt) => d.toLocaleDateString('de-DE', opt);
 
 // ---------------------------------------------------------------------------
 // Übersicht
@@ -37,46 +20,66 @@ const dateText = (d, opt) => d.toLocaleDateString('de-DE', opt);
 
 let shownWeek = new Date();
 
-function dayTile(date) {
+/** Das Spiel, das die Übersicht gerade zeigt */
+const chosen = () => gameOf(settings.game) || GAMES[0];
+
+function choose(key) {
+  if (settings.game === key) return;
+  settings.game = key;
+  saveSettings();
+}
+
+/** Umschalter zwischen den Spielen; der Haken steht für das heutige Rätsel. */
+function gameTabs() {
+  const today = toKey(new Date());
+  return `<nav class="games" aria-label="Spiele">${GAMES.map((def) => {
+    const saved = loadGame(makeId(def.key, 'tag', today));
+    const state = saved?.stars ? 'heute gelöst' : isOpen(saved) ? 'heute angefangen' : 'heute offen';
+    return `<a href="#/${def.key}" class="${saved?.stars ? 'done' : ''}" ${def === chosen() ? 'aria-current="page"' : ''} aria-label="${def.name}, ${state}">
+      <svg class="emblem" viewBox="0 0 48 48" aria-hidden="true"><use href="#g-${def.key}"/></svg>
+      <span>${def.name}</span></a>`;
+  }).join('')}</nav>`;
+}
+
+function dayTile(def, date) {
   const key = toKey(date);
   const today = toKey(new Date());
   const future = key > today;
-  const game = future ? null : loadGame(`tag-${key}`);
+  const id = makeId(def.key, 'tag', key);
+  const game = future ? null : loadGame(id);
   const level = LEVEL_NAMES[dailyLevel(date)];
   const status = game?.stars ? 'gelöst' : game ? 'angefangen' : 'offen';
   const inner = `
     <span class="day-name">${dateText(date, { weekday: 'short' }).replace('.', '')}</span>
     <span class="day-pic">${
-      game?.stars ? miniConstellation(game.stars) : `<b>${date.getDate()}</b>`
+      game?.stars ? def.mini(def.library.daily(date), game) : `<b>${date.getDate()}</b>`
     }</span>
     <span class="day-level">${level}</span>`;
   const label = `${dateText(date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${level}`;
   if (future) return `<span class="day future" aria-label="${label}, noch nicht verfügbar">${inner}</span>`;
   const cls = ['day', key === today && 'today', game?.stars && 'done', isOpen(game) && 'begun'];
-  return `<a class="${cls.filter(Boolean).join(' ')}" href="#/tag/${key}" aria-label="${label}, ${status}">${inner}</a>`;
+  return `<a class="${cls.filter(Boolean).join(' ')}" href="${hrefOf(id)}" aria-label="${label}, ${status}">${inner}</a>`;
 }
 
-function levelRow(level) {
-  const p = loadProgress(level);
-  const next = p.current && !p.solved.includes(p.current) ? p.current : nextNumber(level);
-  const begun = isOpen(loadGame(`${level}-${next}`));
-  const facts = p.solved.length
-    ? `${p.solved.length} gelöst, Bestzeit ${formatTime(p.best)}`
-    : LEVEL_TEXT[level];
+function levelRow(def, level) {
+  const p = loadProgress(progressName(def.key, level));
+  const next = p.current && !p.solved.includes(p.current) ? p.current : nextNumber(def, level);
+  const id = makeId(def.key, level, next);
+  const facts = p.solved.length ? `${p.solved.length} gelöst, Bestzeit ${formatTime(p.best)}` : def.levels[level];
   return `
-    <a class="level" href="#/${level}/${next}">
-      <span class="level-stars" aria-hidden="true">${Object.keys(LEVEL_NAMES)
-        .map((l, i, all) => `<i class="${i <= all.indexOf(level) ? 'on' : ''}">${icon('star')}</i>`)
-        .join('')}</span>
+    <a class="level" href="${hrefOf(id)}">
+      <span class="level-stars" aria-hidden="true">${LEVELS.map(
+        (l, i) => `<i class="${i <= LEVELS.indexOf(level) ? 'on' : ''}">${icon('star')}</i>`
+      ).join('')}</span>
       <span class="level-text"><strong>${LEVEL_NAMES[level]}</strong><span>${facts}</span></span>
-      <span class="level-go">${begun ? 'Weiter' : 'Spielen'}<small>Nr. ${next}</small></span>
+      <span class="level-go">${isOpen(loadGame(id)) ? 'Weiter' : 'Spielen'}<small>Nr. ${next}</small></span>
     </a>`;
 }
 
 /** Kleinste Nummer, die noch nicht gelöst ist. */
-function nextNumber(level, after = 0) {
-  const solved = new Set(loadProgress(level).solved);
-  const total = totalNumbers(level);
+function nextNumber(def, level, after = 0) {
+  const solved = new Set(loadProgress(progressName(def.key, level)).solved);
+  const total = def.library.total(level);
   for (let k = 0; k < total; k++) {
     const n = ((after + k) % total) + 1;
     if (!solved.has(n)) return n;
@@ -84,11 +87,14 @@ function nextNumber(level, after = 0) {
   return 1;
 }
 
-const gameTitle = (id) => {
-  const [kind, ...rest] = id.split('-');
-  if (kind !== 'tag') return `${LEVEL_NAMES[kind]} Nr. ${rest[0]}`;
-  return dateText(fromKey(rest.join('-')), { weekday: 'long', day: 'numeric', month: 'long' });
-};
+function gameTitle(id) {
+  const { game, kind, value } = parseId(id);
+  const what =
+    kind === 'tag'
+      ? dateText(fromKey(value), { weekday: 'long', day: 'numeric', month: 'long' })
+      : `${LEVEL_NAMES[kind]} Nr. ${value}`;
+  return `${gameOf(game).name}, ${what}`;
+}
 
 /** Direkter Weg zurück ins zuletzt gespielte, noch offene Rätsel. */
 function resumeRow() {
@@ -97,7 +103,7 @@ function resumeRow() {
   const { id, game: saved } = last;
   const time = settings.showTimer ? `, ${formatTime(saved.seconds)}` : '';
   return `
-    <a class="resume" href="#/${id.replace('-', '/')}">
+    <a class="resume" href="${hrefOf(id)}">
       <span><strong>Weiterspielen</strong><span>${gameTitle(id)}${time}</span></span>${icon('next')}
     </a>`;
 }
@@ -116,93 +122,12 @@ const installTip = () =>
       </aside>`
     : '';
 
-// ---------------------------------------------------------------------------
-// Vergleich mit Freunden
-// ---------------------------------------------------------------------------
-
-const friends = () => (online.signedIn() ? loadFriends().filter((f) => f.state === 'friend') : []);
-const score = ([seconds, hints]) => seconds + hints * 1e6; // ohne Tipps schlägt mit Tipps
-const tips = (n) => `${n} ${n === 1 ? 'Tipp' : 'Tipps'}`;
-
-/** Eine Zelle mit Zeit und Tipps; best hebt die bessere hervor. */
-function timeCell(result, best) {
-  if (!result) return '<td><span aria-label="nicht gelöst">–</span></td>';
-  const time = formatTime(result[0]);
-  return `<td>${best ? `<b>${time}</b><span class="sr">, am besten</span>` : time}${result[1] ? `<small>${tips(result[1])}</small>` : ''}</td>`;
-}
-
-/** Zeiten der Woche, Spalte für Spalte unter den Tagen. */
-function weekTable(week) {
-  const others = friends();
-  if (!others.length) return '';
-  const keys = week.map((d) => `tag-${toKey(d)}`);
-  const players = [{ name: 'Du', results: results() }, ...others];
-  const best = keys.map((k) => Math.min(...players.map((p) => (p.results?.[k] ? score(p.results[k]) : Infinity))));
-  const rows = players.map((p) => {
-    const cells = keys.map((k, i) => timeCell(p.results?.[k], p.results?.[k] && score(p.results[k]) === best[i]));
-    const name = p.uid ? `<button data-compare="${p.uid}">${escape(p.name)}</button>` : p.name;
-    return `<tr><th scope="rowgroup" colspan="7">${name}</th></tr><tr>${cells.join('')}</tr>`;
-  });
-  return `<table class="week-table"><caption class="sr">Zeiten von dir und deinen Freunden, Montag bis Sonntag</caption><tbody>${rows.join('')}</tbody></table>`;
-}
-
-/** Wie haben Freunde dieses eine Rätsel gelöst? */
-function rivals(id) {
-  return friends()
-    .filter((f) => f.results?.[id])
-    .map((f) => ({ name: escape(f.name), result: f.results[id] }))
-    .sort((a, b) => score(a.result) - score(b.result));
-}
-const inWords = ([seconds, hints]) => `${formatTime(seconds)}${hints ? ` mit ${tips(hints)}` : ''}`;
-
-function rivalList(id) {
-  const mine = results()[id];
-  const list = rivals(id);
-  if (!mine || !list.length) return '';
-  const all = [{ name: 'Du', result: mine }, ...list].sort((a, b) => score(a.result) - score(b.result));
-  return `<ol class="ranking">${all.map((p) => `<li><b>${p.name}</b> ${inWords(p.result)}</li>`).join('')}</ol>`;
-}
-
 const compareBox = document.getElementById('compare');
 
-function renderCompare(uid) {
-  const friend = friends().find((f) => f.uid === uid);
-  if (!friend) return false;
-  const mine = results();
-  const theirs = friend.results || {};
-  const name = escape(friend.name);
-  const both = Object.keys(mine).filter((id) => theirs[id]);
-  const wins = both.filter((id) => score(mine[id]) < score(theirs[id])).length;
-  const losses = both.filter((id) => score(mine[id]) > score(theirs[id])).length;
-  const number = (id) => Number(id.split('-')[1]);
-  const kinds = [['tag', 'Tagesrätsel'], ...Object.entries(LEVEL_NAMES)];
-  const ids = [...new Set([...Object.keys(mine), ...Object.keys(theirs)])];
-  const parts = kinds.map(([kind, title]) => {
-    const own = ids.filter((id) => id.startsWith(`${kind}-`));
-    if (!own.length) return '';
-    own.sort((a, b) => (kind === 'tag' ? (a < b ? 1 : -1) : number(b) - number(a)));
-    const rows = own.map((id) => {
-      const label = kind === 'tag' ? dateText(fromKey(id.slice(4)), { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }) : `Nr. ${number(id)}`;
-      const [a, b] = [mine[id], theirs[id]];
-      return `<tr><th scope="row"><a href="#/${id.replace('-', '/')}">${label}</a></th>${timeCell(a, a && b && score(a) < score(b))}${timeCell(b, a && b && score(b) < score(a))}</tr>`;
-    });
-    return `<details ${kind === 'tag' ? 'open' : ''}><summary>${title}<small>du ${own.filter((id) => mine[id]).length}, ${name} ${own.filter((id) => theirs[id]).length}</small></summary>
-      <table class="compare-table"><thead><tr><td></td><th scope="col">Du</th><th scope="col">${name}</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>`;
-  });
-  compareBox.innerHTML = `
-    <h2 id="compare-title">Du und ${name}</h2>
-    <p>${
-      both.length
-        ? `${both.length === 1 ? 'Ein Rätsel habt' : `${both.length} Rätsel habt`} ihr beide gelöst. Du warst ${wins}‑mal besser, ${name} ${losses}‑mal.`
-        : 'Ihr habt noch kein gemeinsames Rätsel gelöst.'
-    } Es zählt der erste Versuch, ohne Tipps schlägt mit Tipps.</p>
-    ${parts.join('') || '<p class="fine">Hier stehen eure Zeiten, sobald einer von euch ein Rätsel löst.</p>'}
-    <form method="dialog"><button class="primary">Fertig</button></form>`;
-  return true;
-}
-
 function openCompare(uid) {
-  if (!renderCompare(uid)) return;
+  const html = comparison(uid, GAMES);
+  if (!html) return;
+  compareBox.innerHTML = html;
   if (profileBox.open) profileBox.close();
   compareBox.showModal();
   compareBox.scrollTop = 0;
@@ -214,6 +139,7 @@ let homeHtml = '';
 
 function showHome(force = true) {
   document.title = 'Stars';
+  const def = chosen();
   const week = weekOf(shownWeek);
   const isThisWeek = week.some((d) => toKey(d) === toKey(new Date()));
   const hasPrevious = week[0] > FIRST_DAY;
@@ -230,20 +156,21 @@ function showHome(force = true) {
     </header>
     ${installTip()}
     ${resumeRow()}
+    ${gameTabs()}
     <section aria-labelledby="week-title">
       <div class="section-head">
         <h2 id="week-title">${isThisWeek ? 'Diese Woche' : span}</h2>
         <button class="round small" data-week="-7" aria-label="Woche davor" ${hasPrevious ? '' : 'disabled'}>${icon('back')}</button>
         <button class="round small" data-week="7" aria-label="Woche danach" ${isThisWeek ? 'disabled' : ''}>${icon('next')}</button>
       </div>
-      <div class="week">${week.map(dayTile).join('')}</div>
-      ${weekTable(week)}
+      <div class="week">${week.map((date) => dayTile(def, date)).join('')}</div>
+      ${weekTable(def.key, week)}
     </section>
     <section aria-labelledby="free-title">
       <h2 id="free-title">Freies Spiel</h2>
-      <div class="levels">${Object.keys(LEVEL_NAMES).map(levelRow).join('')}</div>
+      <div class="levels">${LEVELS.map((level) => levelRow(def, level)).join('')}</div>
     </section>
-    <footer>Privates Fanprojekt nach dem Spielprinzip „Star Battle“, angeregt durch Stars von Inkwell Games. Keine Verbindung zu Inkwell Games, alle Rätsel sind selbst erzeugt.</footer>`;
+    <footer>Privates Fanprojekt, angeregt durch die Rätsel von Inkwell Games. Keine Verbindung zu Inkwell Games: Rätsel, Namen und Zeichnungen sind eigene. Bildmotive im Fernrohr nach Noto Emoji von Google (Apache-Lizenz 2.0).</footer>`;
   if (!force && html === homeHtml) return;
   homeHtml = html;
   view.className = 'home';
@@ -273,393 +200,33 @@ view.addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// Spiel
-// ---------------------------------------------------------------------------
-
-const VAL_CHARS = { [EMPTY]: '.', [STAR]: '*', [CROSS]: 'x' };
-const CHAR_VALS = { '.': EMPTY, '*': STAR, x: CROSS };
-const pack = (val, marks) => val.map((v) => VAL_CHARS[v]).join('') + marks.join('');
-const unpack = (s) => [
-  [...s.slice(0, CELLS)].map((ch) => CHAR_VALS[ch]),
-  [...s.slice(CELLS)].map(Number),
-];
-
-class Game {
-  constructor({ id, level, number, date, regions }) {
-    Object.assign(this, { id, level, number, date, regions });
-    this.groups = buildGroups(regions);
-    this.solution = solve(regions, 1)[0];
-    this.tool = 'set';
-    this.hint = null;
-    this.redoStack = [];
-    this.val = new Array(CELLS).fill(EMPTY);
-    this.marks = new Array(CELLS).fill(0);
-    this.undoStack = [];
-    this.seconds = 0;
-    this.hints = 0;
-    this.done = false;
-    const saved = loadGame(id);
-    this.wasSolved = !!saved?.stars;
-    this.first = saved?.first || (saved?.stars && !saved.board ? [saved.seconds, saved.hints] : undefined);
-    this.at = saved?.at || 0;
-    if (saved?.board) {
-      [this.val, this.marks] = unpack(saved.board);
-      this.undoStack = saved.undo || [];
-    } else if (saved) {
-      this.done = true;
-      for (const i of this.solution) this.val[i] = STAR;
-    }
-    if (saved) {
-      this.seconds = saved.seconds;
-      this.hints = saved.hints || 0;
-    }
-    this.render();
-    this.timer = setInterval(() => this.tick(), 1000);
-  }
-
-  destroy() {
-    clearInterval(this.timer);
-    if (!this.done && this.touched()) this.save();
-  }
-
-  touched() {
-    return this.undoStack.length > 0 || this.val.some((v) => v !== EMPTY) || this.marks.some((m) => m);
-  }
-
-  save() {
-    const record = { seconds: this.seconds, hints: this.hints, at: this.at };
-    // Einmal gelöst bleibt gelöst, auch während man es erneut spielt.
-    if (this.done || this.wasSolved) record.stars = this.solution;
-    if (this.first) record.first = this.first;
-    if (!this.done) {
-      record.board = pack(this.val, this.marks);
-      record.undo = this.undoStack.slice(-HISTORY);
-    }
-    const ok = saveGame(this.id, record);
-    if (!ok && !this.warned) {
-      this.warned = true;
-      this.say('Dein Browser speichert hier nichts. Beim Schließen geht der Stand verloren.');
-    }
-  }
-
-  tick() {
-    if (this.done || document.hidden || document.querySelector('dialog[open]')) return;
-    this.seconds++;
-    this.showTime();
-    if (this.seconds % 5 === 0 && this.touched()) this.save();
-  }
-
-  showTime() {
-    this.clock.textContent = formatTime(this.seconds);
-    this.clock.hidden = !settings.showTimer;
-  }
-
-  render() {
-    const title = this.date ? dateText(this.date, { weekday: 'long', day: 'numeric', month: 'long' }) : `${LEVEL_NAMES[this.level]} Nr. ${this.number}`;
-    document.title = `${title} – Stars`;
-    view.className = 'play';
-    view.innerHTML = `
-      <header class="bar">
-        <a class="round" href="#/" aria-label="Zur Übersicht">${icon('back')}</a>
-        <h1 class="title">${this.date ? dateText(this.date, { weekday: 'short', day: 'numeric', month: 'long' }) : title}${this.date ? `<small>${LEVEL_NAMES[this.level]}</small>` : ''}</h1>
-        <span class="clock" role="timer" aria-label="Spielzeit"></span>
-        <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
-        <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
-      </header>
-      <div class="board"></div>
-      <div class="panel">
-        <div class="tools">
-          <div class="modes" role="radiogroup" aria-label="Werkzeug">
-            <button role="radio" data-tool="set">${icon('cross')}${icon('star')}<span>Setzen</span></button>
-            <button role="radio" data-tool="mark1"><i class="swatch one"></i><span>Violett</span></button>
-            <button role="radio" data-tool="mark2"><i class="swatch two"></i><span>Türkis</span></button>
-          </div>
-          <div class="actions">
-            <button data-do="undo">${icon('undo')}<span>Zurück</span></button>
-            <button data-do="redo">${icon('redo')}<span>Vor</span></button>
-            <button data-do="tip">${icon('hint')}<span>Tipp</span></button>
-            <button data-do="reset">${icon('reset')}<span>Leeren</span></button>
-          </div>
-        </div>
-        <div class="message" aria-live="polite"></div>
-      </div>`;
-    this.clock = view.querySelector('.clock');
-    this.message = view.querySelector('.message');
-    this.board = new Board(view.querySelector('.board'), this.regions, {
-      down: (cell, right) => this.down(cell, right),
-      enter: (cell) => this.enter(cell),
-      up: (cell, moved) => this.up(cell, moved),
-      key: (e, cell) => this.key(e, cell),
-    });
-    view.querySelector('.tools').addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (b?.dataset.tool) this.setTool(b.dataset.tool);
-      else if (b) this[b.dataset.do]();
-    });
-    view.querySelector('.modes').addEventListener('keydown', (e) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-      if (!step) return;
-      e.preventDefault();
-      const tools = ['set', 'mark1', 'mark2'];
-      this.setTool(tools[(tools.indexOf(this.tool) + step + 3) % 3]);
-      view.querySelector(`[data-tool="${this.tool}"]`).focus();
-    });
-    this.setTool('set');
-    this.showTime();
-    this.draw();
-    if (this.done) this.showWin(false);
-    else if (!this.touched()) this.sayRivals();
-  }
-
-  /** Vor dem ersten Zug: Was gibt es zu schlagen? */
-  sayRivals() {
-    const list = rivals(this.id);
-    if (list.length) this.say(list.map((p) => `<b>${p.name}</b>: ${inWords(p.result)}`).join('<br>'));
-  }
-
-  setTool(tool) {
-    this.tool = tool;
-    for (const b of view.querySelectorAll('[data-tool]')) {
-      const on = b.dataset.tool === tool;
-      b.setAttribute('aria-checked', on);
-      b.tabIndex = on ? 0 : -1;
-    }
-  }
-
-  // --- Eingabe ---
-
-  autoCrosses() {
-    return new Set(settings.autoCross ? directCrosses(this.val, this.groups) : []);
-  }
-
-  /** Ein Strich (Tippen oder Wischen) ist genau ein Rückgängig-Schritt. */
-  begin() {
-    this.before = pack(this.val, this.marks);
-  }
-
-  commit() {
-    if (this.before === undefined) return;
-    if (pack(this.val, this.marks) !== this.before) {
-      this.undoStack.push(this.before);
-      if (this.undoStack.length > HISTORY) this.undoStack.shift();
-      this.redoStack = [];
-      this.changed();
-    }
-    this.before = undefined;
-  }
-
-  down(cell, right) {
-    if (this.done) return;
-    this.begin();
-    if (this.tool !== 'set') {
-      const color = this.tool === 'mark1' ? 1 : 2;
-      this.brush = { marks: this.marks[cell] === color ? 0 : color, only: this.marks[cell] === color ? color : null };
-      this.paint(cell);
-    } else if (right) {
-      this.val[cell] = this.val[cell] === STAR ? EMPTY : STAR;
-      this.brush = null;
-    } else if (this.val[cell] === EMPTY && !this.autoCrosses().has(cell)) {
-      this.val[cell] = CROSS;
-      this.brush = { val: CROSS, fresh: true };
-    } else {
-      // Ob Tippen oder Wischen gemeint ist, zeigt sich erst beim Loslassen.
-      this.brush = { val: this.val[cell] === CROSS ? EMPTY : null, start: cell };
-    }
-    this.draw();
-  }
-
-  paint(cell) {
-    const b = this.brush;
-    if (!b) return;
-    if (b.marks !== undefined) {
-      if (b.only === null || this.marks[cell] === b.only) this.marks[cell] = b.marks;
-    } else if (b.val === CROSS && this.val[cell] === EMPTY) {
-      this.val[cell] = CROSS;
-    } else if (b.val === EMPTY && this.val[cell] === CROSS) {
-      this.val[cell] = EMPTY;
-    }
-  }
-
-  enter(cell) {
-    if (this.done || !this.brush) return;
-    if (this.brush.start !== undefined) {
-      this.paint(this.brush.start);
-      this.brush.start = undefined;
-    }
-    this.paint(cell);
-    this.draw();
-  }
-
-  up(cell, moved) {
-    if (this.done) return;
-    if (!moved && this.brush?.start !== undefined) this.cycle(cell);
-    this.brush = null;
-    this.commit();
-    this.draw();
-  }
-
-  cycle(cell) {
-    const crossed = this.val[cell] === CROSS || this.autoCrosses().has(cell);
-    this.val[cell] = this.val[cell] === STAR ? EMPTY : crossed ? STAR : CROSS;
-  }
-
-  key(e, cell) {
-    if (this.done || e.ctrlKey || e.metaKey || e.altKey) return;
-    const set = (v) => () => (this.val[cell] = this.val[cell] === v ? EMPTY : v);
-    const mark = (c) => () => (this.marks[cell] = this.marks[cell] === c ? 0 : c);
-    const action = {
-      ' ': () => this.cycle(cell),
-      enter: () => this.cycle(cell),
-      x: set(CROSS),
-      s: set(STAR),
-      1: mark(1),
-      2: mark(2),
-      backspace: () => (this.val[cell] = EMPTY),
-      delete: () => (this.val[cell] = EMPTY),
-    }[e.key.toLowerCase()];
-    if (!action) return;
-    e.preventDefault();
-    this.begin();
-    action();
-    this.commit();
-    this.draw();
-  }
-
-  // --- Knöpfe ---
-
-  travel(from, to) {
-    if (this.done || !from.length) return;
-    to.push(pack(this.val, this.marks));
-    [this.val, this.marks] = unpack(from.pop());
-    this.changed();
-    this.draw();
-  }
-  undo() {
-    this.travel(this.undoStack, this.redoStack);
-  }
-  redo() {
-    this.travel(this.redoStack, this.undoStack);
-  }
-
-  reset() {
-    if (this.done) {
-      this.done = false;
-      this.wasSolved = true;
-      this.seconds = 0;
-      this.hints = 0;
-      this.undoStack = [];
-      this.redoStack = [];
-      this.val.fill(EMPTY);
-      this.marks.fill(0);
-      this.render();
-      return;
-    }
-    this.begin();
-    this.val.fill(EMPTY);
-    this.marks.fill(0);
-    this.commit();
-    this.draw();
-    if (this.undoStack.length) this.say('Feld geleert. Mit „Zurück“ holst du den Stand wieder.');
-  }
-
-  tip() {
-    if (this.done) return;
-    if (!this.hint) this.hints++;
-    this.hint = makeHint(this.val, this.solution, this.groups, settings.autoCross);
-    if (!this.hint) return;
-    this.draw();
-    this.message.innerHTML = `
-      <p>${this.hint.text}</p>
-      <div class="message-actions">
-        <button class="primary" data-apply>${this.hint.action}</button>
-        <button data-close>Schließen</button>
-      </div>`;
-    this.message.className = 'message open hinting';
-    this.message.querySelector('[data-close]').onclick = () => {
-      this.clearHint();
-      this.draw();
-    };
-    this.message.querySelector('[data-apply]').onclick = () => {
-      const { changes } = this.hint;
-      this.begin();
-      for (const [i, v] of changes) this.val[i] = v;
-      this.commit();
-      this.draw();
-    };
-  }
-
-  // --- Anzeige ---
-
-  say(text) {
-    this.message.className = text ? 'message open' : 'message';
-    this.message.innerHTML = text ? `<p>${text}</p>` : '';
-  }
-
-  clearHint() {
-    this.hint = null;
-    this.say('');
-  }
-
-  changed() {
-    this.clearHint();
-    this.at = Date.now();
-    online.syncSoon();
-    if (isSolved(this.val, this.groups)) {
-      this.finish();
-      return;
-    }
-    if (this.val.filter((v) => v === STAR).length === N * STARS) {
-      this.say('Alle 18 Sterne liegen, aber irgendwo stimmt etwas noch nicht.');
-    }
-    this.save();
-  }
-
-  finish() {
-    this.done = true;
-    this.first ??= [this.seconds, this.hints];
-    this.save();
-    if (!this.date) {
-      const p = loadProgress(this.level);
-      if (!p.solved.includes(this.number)) p.solved.push(this.number);
-      p.best = p.best ? Math.min(p.best, this.seconds) : this.seconds;
-      saveProgress(this.level, p);
-    }
-    online.syncSoon(0);
-    updateFriends();
-    this.showWin(true);
-  }
-
-  showWin(animate) {
-    this.board.showFigure(this.solution, animate);
-    view.classList.add('finished');
-    const hints = this.hints ? ` mit ${tips(this.hints)}` : '';
-    const next = this.date ? '#/' : `#/${this.level}/${nextNumber(this.level, this.number)}`;
-    this.message.className = 'message open win';
-    this.message.innerHTML = `
-      <p><strong>Gelöst in ${formatTime(this.seconds)}</strong>${hints}</p>
-      <div data-rivals>${rivalList(this.id)}</div>
-      <div class="message-actions">
-        <a class="primary" href="${next}">${this.date ? 'Zur Übersicht' : 'Nächstes Rätsel'}</a>
-        <button data-again>Nochmal spielen</button>
-      </div>`;
-    this.message.querySelector('[data-again]').onclick = () => this.reset();
-  }
-
-  draw() {
-    const auto = this.done ? new Set() : this.autoCrosses();
-    const shown = this.val.map((v, i) => (auto.has(i) ? CROSS : v));
-    const errors = settings.showErrors && !this.done ? conflicts(this.val, this.groups) : new Set();
-    this.board.update({ shown, auto, marks: this.done ? new Array(CELLS).fill(0) : this.marks, errors, hint: this.hint });
-    view.querySelector('[data-do="undo"]').disabled = !this.undoStack.length;
-    view.querySelector('[data-do="redo"]').disabled = !this.redoStack.length;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Navigation
 // ---------------------------------------------------------------------------
 
 let game = null;
+
+/** Gibt null zurück, wenn es das Rätsel nicht (oder noch nicht) gibt. */
+function openGame(key, kind, value) {
+  const def = gameOf(key);
+  const common = {
+    id: makeId(key, kind, value),
+    def,
+    next: (level, number) => hrefOf(makeId(key, level, nextNumber(def, level, number))),
+  };
+  if (kind === 'tag') {
+    const date = fromKey(value);
+    if (!date || toKey(date) > toKey(new Date()) || date < FIRST_DAY) return null;
+    choose(key);
+    return new Game({ ...common, level: dailyLevel(date), date, puzzle: def.library.daily(date) });
+  }
+  const number = Number(value);
+  if (!LEVELS.includes(kind) || !Number.isInteger(number) || number < 1 || number > def.library.total(kind)) return null;
+  choose(key);
+  const name = progressName(key, kind);
+  const progress = loadProgress(name);
+  if (progress.current !== number) saveProgress(name, { ...progress, current: number });
+  return new Game({ ...common, id: makeId(key, kind, number), level: kind, number, puzzle: def.library.numbered(kind, number) });
+}
 
 function route() {
   game?.destroy();
@@ -671,9 +238,9 @@ function route() {
     finishGoogle(answer);
     return;
   }
-  const [, kind, value] = location.hash.split('/');
-  if (kind === 'freund' && online.available) {
-    const code = online.cleanCode(value || '');
+  const [, ...parts] = location.hash.split('/');
+  if (parts[0] === 'freund' && online.available) {
+    const code = online.cleanCode(parts[1] || '');
     if (code.length === 8) saveInvite(code);
     history.replaceState(null, '', `${location.pathname}#/`);
     showHome();
@@ -681,19 +248,11 @@ function route() {
     if (!profileBox.open) profileBox.showModal();
     return;
   }
-  if (kind === 'tag') {
-    const date = fromKey(value || '');
-    if (date && toKey(date) <= toKey(new Date()) && date >= FIRST_DAY) {
-      game = new Game({ id: `tag-${value}`, level: dailyLevel(date), date, regions: daily(date) });
-    }
-  } else if (kind in LEVEL_NAMES) {
-    const number = Number(value);
-    if (Number.isInteger(number) && number >= 1 && number <= totalNumbers(kind)) {
-      const progress = loadProgress(kind);
-      if (progress.current !== number) saveProgress(kind, { ...progress, current: number });
-      game = new Game({ id: `${kind}-${number}`, level: kind, number, regions: numbered(kind, number) });
-    }
-  }
+  // #/leicht/12 gehört zum Sternspiel, sonst steht das Spiel davor: #/bahn/leicht/12
+  const key = GAME_KEYS.includes(parts[0]) ? parts.shift() : null;
+  if (key) choose(key);
+  const [kind, value] = parts;
+  if (kind && value) game = openGame(key || 'stern', kind, value);
   if (!game) {
     showHome();
     refreshOnline();
@@ -730,8 +289,7 @@ online.onChange((changed) => {
   const stored = loadGame(game.id);
   if (stored && (stored.at || 0) > game.at && game.before === undefined) {
     clearInterval(game.timer);
-    const { id, level, number, date, regions } = game;
-    game = new Game({ id, level, number, date, regions });
+    game = new Game(game.options);
     if (!game.done) game.say('Weiter geht’s mit dem Stand von deinem anderen Gerät.');
   }
 });
@@ -774,27 +332,17 @@ const help = document.getElementById('help');
 const settingsBox = document.getElementById('settings');
 const profileBox = document.getElementById('profile');
 
-help.innerHTML = `
-  <h2 id="help-title">So geht’s</h2>
-  <p>Setze Sterne, bis in <b>jeder Zeile, jeder Spalte und jeder Region genau zwei</b> liegen. Sterne dürfen sich <b>nie berühren</b>, auch nicht über Eck. Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf.</p>
-  <h3>Bedienung</h3>
-  <ul>
-    <li>Einmal tippen setzt ein X, zweimal einen Stern, dreimal leert das Feld.</li>
-    <li>Wischen streicht mehrere Felder aus. Von einem X aus wischen löscht sie wieder.</li>
-    <li>Mit den Farben markierst du Felder, in denen du einen Stern vermutest.</li>
-    <li class="keys">Tastatur: Pfeile, Leertaste, <kbd>S</kbd> Stern, <kbd>X</kbd> Kreuz, <kbd>1</kbd> und <kbd>2</kbd> Farben, <kbd>Strg</kbd>+<kbd>Z</kbd> zurück. Rechtsklick setzt direkt einen Stern.</li>
-  </ul>
-  <h3>Drei Kniffe für den Anfang</h3>
-  <div class="tricks">
-    <figure>${figure(['xxxxx', 'x*x*x', 'xxxxx'], ['aaaaa', 'abbba', 'aaaaa'])}<figcaption>Drei Felder in einer Reihe: Die Sterne müssen an die Enden.</figcaption></figure>
-    <figure>${figure(['.xx.', '....', '.xx.'], ['aaaa', 'abba', 'aaaa'], ['11', '12'])}<figcaption>Einer der zwei getönten Plätze wird ein Stern. Darüber und darunter ist nichts mehr frei.</figcaption></figure>
-    <figure>${figure(['....xx', '....xx', '......'], ['aabbcc', 'aabbcc', 'dddccc'], ['00', '01', '10', '11', '02', '03', '12', '13'])}<figcaption>Zwei Regionen füllen zwei Zeilen: Sie liefern dort schon alle vier Sterne.</figcaption></figure>
-  </div>
-  <p>Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung.</p>
-  <form method="dialog"><button class="primary">Alles klar</button></form>`;
+function renderHelp() {
+  const def = game?.def || chosen();
+  help.innerHTML = `
+    <h2 id="help-title">${def.name}: So geht’s</h2>
+    ${def.help}
+    <p>Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung.</p>
+    <form method="dialog"><button class="primary">Alles klar</button></form>`;
+}
 
 const TOGGLES = [
-  ['autoCross', 'X automatisch setzen', 'Rund um Sterne und in vollen Reihen und Regionen'],
+  ['autoCross', 'X automatisch setzen', 'Dort, wo nach den Regeln nichts mehr hinkann'],
   ['showErrors', 'Regelverstöße sofort zeigen', 'Sonst merkst du Fehler erst am Schluss'],
   ['showTimer', 'Zeit anzeigen', ''],
 ];
@@ -900,6 +448,7 @@ document.addEventListener('click', (e) => {
   const open = e.target.closest('[data-open]');
   if (open) {
     if (open.dataset.open === 'settings') renderSettings();
+    if (open.dataset.open === 'help') renderHelp();
     if (open.dataset.open === 'profile') {
       renderProfile(profileBox, { force: true });
       refreshOnline(5000);

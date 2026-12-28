@@ -1,11 +1,15 @@
 // Macht das Spiel offline spielbar. Online kommt immer die neueste Fassung,
 // ohne Netz die zuletzt geladene.
 
-const CACHE = 'stars-3';
+const CACHE = 'stars-4';
 const FILES = [
   './', 'css/style.css', 'fonts/jost.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/app.js', 'js/auth.js', 'js/board.js', 'js/config.js', 'js/engine.js', 'js/hints.js', 'js/library.js', 'js/online.js', 'js/profile.js',
-  'js/puzzles.js', 'js/store.js',
+  ...[
+    'app', 'auth', 'board', 'code', 'config', 'engine', 'friends', 'game', 'games', 'grid', 'hints', 'ids', 'library', 'logic',
+    'online', 'profile', 'puzzles', 'store', 'text', 'games/star-play', 'games/daynight', 'games/daynight-play',
+    'games/daynight-pool', 'games/orbit', 'games/orbit-play', 'games/orbit-pool', 'games/picture', 'games/picture-play',
+    'games/picture-pool',
+  ].map((name) => `js/${name}.js`),
 ];
 
 self.addEventListener('install', (e) => {

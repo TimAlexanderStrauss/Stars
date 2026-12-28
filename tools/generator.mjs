@@ -19,7 +19,9 @@ export function makeRandom(seed) {
   };
 }
 
-function shuffled(list, rnd) {
+export const pickOne = (list, rnd) => list[(rnd() * list.length) | 0];
+
+export function shuffled(list, rnd) {
   const a = list.slice();
   for (let i = a.length - 1; i > 0; i--) {
     const j = (rnd() * (i + 1)) | 0;

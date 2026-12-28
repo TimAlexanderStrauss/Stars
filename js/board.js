@@ -5,8 +5,6 @@ import { N, CELLS, STAR, CROSS, rowOf, colOf } from './engine.js';
 const U = 100; // Feldgröße in SVG-Einheiten
 const PAD = 5; // halbe Rahmenstärke
 
-export const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${name}"/></svg>`;
-
 function thinLines() {
   let d = '';
   for (let k = 1; k < N; k++) d += `M0 ${k * U}H${N * U}M${k * U} 0V${N * U}`;

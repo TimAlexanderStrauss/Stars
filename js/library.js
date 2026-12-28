@@ -1,8 +1,5 @@
 // Welche Nummer und welcher Tag gehört zu welchem Rätsel?
 
-import { decode, transform } from './engine.js';
-import { CODE_LENGTH, POOLS } from './puzzles.js';
-
 export const LEVEL_NAMES = {
   leicht: 'Leicht',
   mittel: 'Mittel',
@@ -10,24 +7,30 @@ export const LEVEL_NAMES = {
   experte: 'Experte',
 };
 
-// Die letzten Rätsel jeder Stufe sind für die Tagesrätsel reserviert.
-const DAILY_RESERVE = 200;
-
-function pick(level, index, turn) {
-  const code = POOLS[level].slice(index * CODE_LENGTH, (index + 1) * CODE_LENGTH);
-  return transform(decode(code), turn);
-}
-
-const poolSize = (level) => POOLS[level].length / CODE_LENGTH;
-const freeSize = (level) => poolSize(level) - DAILY_RESERVE;
-
-/** Danach beginnt der Vorrat von vorn, gedreht und gespiegelt. */
-export const totalNumbers = (level) => freeSize(level) * 8;
-
-export function numbered(level, number) {
-  const n = number - 1;
-  const size = freeSize(level);
-  return pick(level, n % size, Math.floor(n / size) % 8);
+/**
+ * Regelt für ein Spiel, welches Rätsel zu welcher Nummer und welchem Tag gehört.
+ *   size(level)               Vorrat je Stufe
+ *   reserve(level)            die letzten davon sind für die Tagesrätsel
+ *   turns                     Drehungen und Spiegelungen; danach beginnt der Vorrat von vorn
+ *   freeTurns                 wie viele davon das freie Spiel nutzt
+ *   pick(level, index, turn)  liefert das Rätsel
+ */
+export function makeLibrary({ size, reserve, turns, freeTurns = turns, pick }) {
+  const free = (level) => size(level) - reserve(level);
+  return {
+    total: (level) => free(level) * freeTurns,
+    numbered(level, number) {
+      const n = number - 1;
+      return pick(level, n % free(level), Math.floor(n / free(level)) % turns);
+    },
+    daily(date) {
+      const level = dailyLevel(date);
+      const week = Math.floor(dayNumber(date) / 7);
+      const perWeek = WEEK.filter((l) => l === level).length;
+      const n = week * perWeek + (weekdayIndex(date) - WEEK.indexOf(level));
+      return pick(level, free(level) + (n % reserve(level)), Math.floor(n / reserve(level)) % turns);
+    },
+  };
 }
 
 // Montag bis Sonntag
@@ -52,16 +55,6 @@ const dayNumber = (d) => Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.g
 export const weekdayIndex = (date) => (date.getDay() + 6) % 7;
 export const dailyLevel = (date) => WEEK[weekdayIndex(date)];
 export const FIRST_DAY = new Date(2024, 0, 1);
-
-export function daily(date) {
-  const level = dailyLevel(date);
-  const day = weekdayIndex(date);
-  const week = Math.floor(dayNumber(date) / 7);
-  const perWeek = WEEK.filter((l) => l === level).length;
-  const n = week * perWeek + (day - WEEK.indexOf(level));
-  const index = freeSize(level) + (n % DAILY_RESERVE);
-  return pick(level, index, Math.floor(n / DAILY_RESERVE) % 8);
-}
 
 export function weekOf(date) {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - weekdayIndex(date));

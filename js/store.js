@@ -1,5 +1,7 @@
 // Spielstände, Einstellungen und Anmeldung, gespeichert in diesem Browser.
 
+import { GAME_KEYS, LEVELS, parseId, progressName } from './ids.js';
+
 const PREFIX = 'stars.';
 
 function read(key, fallback) {
@@ -27,6 +29,7 @@ export const settings = {
   showErrors: true,
   showTimer: true,
   installTip: true,
+  game: 'stern', // zuletzt gewähltes Spiel
   ...read('settings', {}),
 };
 
@@ -34,7 +37,7 @@ export const saveSettings = () => write('settings', settings);
 
 /**
  * Ein Spielstand kann beides enthalten:
- *   stars         das Rätsel wurde (irgendwann) gelöst
+ *   stars         das Rätsel wurde (irgendwann) gelöst; im Sternspiel stehen hier die Sterne, sonst 1
  *   first         Zeit und Tipps der ersten Lösung, zählt im Vergleich mit Freunden
  *   board, undo   ein Zwischenstand, auch beim erneuten Spielen
  *   at            letzter Zug; entscheidet, welches Gerät den neueren Stand hat
@@ -43,17 +46,17 @@ export const loadGame = (id) => read(`game.${id}`, null);
 export const saveGame = (id, game) => write(`game.${id}`, game);
 export const isOpen = (game) => !!game?.board && !game.stars;
 
-/** Je Stufe: zuletzt geöffnete Nummer, gelöste Nummern und Bestzeit. */
-export function loadProgress(level) {
-  return { current: 0, solved: [], best: 0, at: 0, ...read(`progress.${level}`, {}) };
+/** Je Spiel und Stufe (progressName): zuletzt geöffnete Nummer, gelöste Nummern und Bestzeit. */
+export function loadProgress(name) {
+  return { current: 0, solved: [], best: 0, at: 0, ...read(`progress.${name}`, {}) };
 }
-export const saveProgress = (level, p) => write(`progress.${level}`, { ...p, at: Date.now() });
+export const saveProgress = (name, p) => write(`progress.${name}`, { ...p, at: Date.now() });
 
 /** Zuletzt gespieltes, noch offenes Rätsel, egal auf welchem Gerät. */
 export function lastOpen() {
   let best = null;
   for (const [id, game] of allGames()) {
-    if (isOpen(game) && (!best || (game.at || 0) > (best.game.at || 0))) best = { id, game };
+    if (parseId(id) && isOpen(game) && (!best || (game.at || 0) > (best.game.at || 0))) best = { id, game };
   }
   return best;
 }
@@ -71,10 +74,10 @@ const byName = ([a], [b]) => (a < b ? -1 : 1);
 export function results() {
   return Object.fromEntries(
     allGames()
-      .filter(([, game]) => game?.stars)
+      .filter(([id, game]) => game?.stars && parseId(id))
       .map(([id, game]) => [id, game.first || [game.seconds, game.hints]])
       .sort(byName)
-      .slice(-8000)
+      .slice(-7000)
   );
 }
 
@@ -83,7 +86,7 @@ export function cleanResults(text) {
   try {
     return Object.fromEntries(
       Object.entries(JSON.parse(text))
-        .filter(([id, value]) => GAME_KEY.test(`game.${id}`) && Array.isArray(value))
+        .filter(([id, value]) => parseId(id) && Array.isArray(value))
         .map(([id, value]) => [id, [count(value[0]), count(value[1])]])
     );
   } catch {
@@ -126,25 +129,35 @@ export function clearAll() {
 // Sichern und auf ein anderes Gerät übertragen
 // ---------------------------------------------------------------------------
 
-const LEVEL = '(?:leicht|mittel|schwer|experte)';
-const GAME_KEY = new RegExp(`^game\\.(?:${LEVEL}-\\d{1,5}|tag-\\d{4}-\\d\\d-\\d\\d)$`);
-const PROGRESS_KEY = new RegExp(`^progress\\.${LEVEL}$`);
-const BOARD = /^[.*x]{81}[012]{81}$/;
+const gameId = (name) => (name.startsWith('game.') && parseId(name.slice(5)) ? name.slice(5) : null);
+const PROGRESS = new Set(GAME_KEYS.flatMap((game) => LEVELS.map((level) => `progress.${progressName(game, level)}`)));
+
+// So sieht ein gespeichertes Brett in den einzelnen Spielen aus.
+const BOARDS = {
+  stern: /^[.*x]{81}[012]{81}$/,
+  tagnacht: /^(?:[012]{36}|[012]{49}|[012]{64}|[012]{81})$/,
+  bahn: /^(?:[012]{60}|[012]{84}|[012]{112}|[012]{144})$/,
+  bild: /^(?:[012]{64}|[012]{100}|[012]{144}|[012]{225})$/,
+};
 
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
 // Eine geladene Datei kann beschädigt sein: nur übernehmen, was passt.
-function cleanGame(g) {
+function cleanGame(id, g) {
+  const { game } = parseId(id);
+  const board = BOARDS[game];
   const out = { seconds: count(g?.seconds), hints: count(g?.hints), at: count(g?.at) };
   const okStars =
-    Array.isArray(g?.stars) && g.stars.length === 18 && g.stars.every((i) => Number.isInteger(i) && i >= 0 && i < 81);
+    game === 'stern'
+      ? Array.isArray(g?.stars) && g.stars.length === 18 && g.stars.every((i) => Number.isInteger(i) && i >= 0 && i < 81)
+      : g?.stars === 1;
   if (okStars) {
     out.stars = g.stars;
     if (Array.isArray(g.first) && g.first.length === 2) out.first = g.first.map(count);
   }
-  if (BOARD.test(g?.board)) {
+  if (board.test(g?.board)) {
     out.board = g.board;
-    out.undo = Array.isArray(g.undo) ? g.undo.filter((u) => BOARD.test(u)) : [];
+    out.undo = Array.isArray(g.undo) ? g.undo.filter((u) => board.test(u)) : [];
   }
   return out.stars || out.board ? out : null;
 }
@@ -185,12 +198,12 @@ export function exportAll(withUndo = true) {
   const data = {};
   for (const key of Object.keys(localStorage).sort()) {
     const name = key.slice(PREFIX.length);
-    if (GAME_KEY.test(name)) {
-      const game = cleanGame(read(name, null));
+    if (gameId(name)) {
+      const game = cleanGame(gameId(name), read(name, null));
       if (!game) continue;
       if (!withUndo) delete game.undo;
       data[name] = game;
-    } else if (PROGRESS_KEY.test(name)) {
+    } else if (PROGRESS.has(name)) {
       data[name] = cleanProgress(read(name, null));
     }
   }
@@ -208,11 +221,11 @@ export function importAll(text) {
   if (file?.app !== 'stars' || typeof file.data !== 'object' || !file.data) return false;
   let ok = true;
   for (const [name, value] of Object.entries(file.data)) {
-    if (GAME_KEY.test(name)) {
-      const game = cleanGame(value);
+    if (gameId(name)) {
+      const game = cleanGame(gameId(name), value);
       if (game) ok = write(name, mergeGame(read(name, null), game)) && ok;
-    } else if (PROGRESS_KEY.test(name)) {
-      ok = write(name, mergeProgress(loadProgress(name.split('.')[1]), cleanProgress(value))) && ok;
+    } else if (PROGRESS.has(name)) {
+      ok = write(name, mergeProgress(loadProgress(name.slice('progress.'.length)), cleanProgress(value))) && ok;
     }
   }
   return ok;

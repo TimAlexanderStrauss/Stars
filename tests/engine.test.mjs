@@ -5,7 +5,10 @@ import {
 } from '../js/engine.js';
 import { CODE_LENGTH, POOLS } from '../js/puzzles.js';
 import { makeHint } from '../js/hints.js';
-import { FIRST_DAY, daily, dailyLevel, fromKey, numbered, toKey, totalNumbers, weekOf } from '../js/library.js';
+import { library } from '../js/games/star-play.js';
+import { FIRST_DAY, dailyLevel, fromKey, toKey, weekOf } from '../js/library.js';
+
+const { daily, numbered, total: totalNumbers } = library;
 
 const codes = (level) => POOLS[level].match(new RegExp(`.{${CODE_LENGTH}}`, 'g'));
 

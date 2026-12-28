@@ -1,7 +1,7 @@
 {
   "name": "Stars",
   "short_name": "Stars",
-  "description": "Sternenrätsel in vier Schwierigkeiten",
+  "description": "Vier Logikrätsel in vier Schwierigkeiten",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
