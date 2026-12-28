@@ -35,10 +35,12 @@ export const saveSettings = () => write('settings', settings);
 /**
  * Ein Spielstand kann beides enthalten:
  *   stars         das Rätsel wurde (irgendwann) gelöst
+ *   first         Zeit und Tipps der ersten Lösung, zählt für die Runde
  *   board, undo   ein Zwischenstand, auch beim erneuten Spielen
+ *   at            letzter Zug; entscheidet, welches Gerät den neueren Stand hat
  */
 export const loadGame = (id) => read(`game.${id}`, null);
-export const saveGame = (id, game) => write(`game.${id}`, { ...game, at: Date.now() });
+export const saveGame = (id, game) => write(`game.${id}`, game);
 export const isOpen = (game) => !!game?.board && !game.stars;
 
 /** Je Stufe: zuletzt geöffnete Nummer, gelöste Nummern und Bestzeit. */
@@ -47,8 +49,47 @@ export function loadProgress(level) {
 }
 export const saveProgress = (level, p) => write(`progress.${level}`, { ...p, at: Date.now() });
 
-export const loadLast = () => read('last', null);
-export const saveLast = (id) => write('last', id);
+/** Zuletzt gespieltes, noch offenes Rätsel, egal auf welchem Gerät. */
+export function lastOpen() {
+  let best = null;
+  for (const [id, game] of allGames()) {
+    if (isOpen(game) && (!best || (game.at || 0) > (best.game.at || 0))) best = { id, game };
+  }
+  return best;
+}
+
+function allGames() {
+  const start = `${PREFIX}game.`;
+  return Object.keys(localStorage)
+    .filter((key) => key.startsWith(start))
+    .map((key) => [key.slice(start.length), read(key.slice(PREFIX.length), null)]);
+}
+
+const DAYS_KEPT = 400;
+
+/** { '2026-12-28': [Sekunden, Tipps] } für alle gelösten Tagesrätsel. */
+export function dailyResults() {
+  return Object.fromEntries(
+    allGames()
+      .filter(([id, game]) => id.startsWith('tag-') && game?.stars)
+      .map(([id, game]) => [id.slice(4), game.first || [game.seconds, game.hints]])
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .slice(-DAYS_KEPT)
+  );
+}
+
+// Profil: Der Code bleibt auf dem Gerät, Name und Runde gleichen sich mit ab.
+export const loadProfile = () => ({ code: '', name: '', round: '', at: 0, ...read('profile', {}) });
+export const saveProfile = ({ code, name, round }, at = Date.now()) => write('profile', { code, name, round, at });
+export function mergeProfile(other) {
+  const mine = loadProfile();
+  if (typeof other?.name !== 'string' || typeof other.round !== 'string' || !(other.at > mine.at)) return;
+  if (other.round && !/^[0-9A-HJKMNP-TV-Z]{10}$/.test(other.round)) return;
+  saveProfile({ code: mine.code, name: other.name.slice(0, 20), round: other.round }, count(other.at));
+}
+
+export const readRound = () => read('round', null);
+export const saveRound = (players) => write('round', players);
 
 const isData = (key) => key.startsWith(PREFIX) && key !== `${PREFIX}settings`;
 
@@ -72,7 +113,10 @@ function cleanGame(g) {
   const out = { seconds: count(g?.seconds), hints: count(g?.hints), at: count(g?.at) };
   const okStars =
     Array.isArray(g?.stars) && g.stars.length === 18 && g.stars.every((i) => Number.isInteger(i) && i >= 0 && i < 81);
-  if (okStars) out.stars = g.stars;
+  if (okStars) {
+    out.stars = g.stars;
+    if (Array.isArray(g.first) && g.first.length === 2) out.first = g.first.map(count);
+  }
   if (BOARD.test(g?.board)) {
     out.board = g.board;
     out.undo = Array.isArray(g.undo) ? g.undo.filter((u) => BOARD.test(u)) : [];
@@ -82,14 +126,22 @@ function cleanGame(g) {
 
 function cleanProgress(p) {
   const solved = Array.isArray(p?.solved) ? p.solved.filter((n) => Number.isSafeInteger(n) && n > 0) : [];
+  solved.sort((a, b) => a - b);
   return { current: count(p?.current), solved, best: count(p?.best), at: count(p?.at) };
 }
 
-/** Gelöst schlägt angefangen, sonst gilt der neuere Stand. */
+/** Gelöst schlägt angefangen, sonst gilt der Stand mit dem jüngsten Zug. */
 export function mergeGame(a, b) {
   if (!a || !b) return a || b;
   if (!!a.stars !== !!b.stars) return a.stars ? a : b;
-  return (b.at || 0) > (a.at || 0) ? b : a;
+  const [newer, older] = (b.at || 0) > (a.at || 0) ? [b, a] : [a, b];
+  const out = { ...newer };
+  if (a.stars) {
+    out.first = older.first || newer.first || [older.seconds, older.hints];
+  } else if (a.at === b.at) {
+    out.seconds = Math.max(a.seconds, b.seconds);
+  }
+  return out;
 }
 
 export function mergeProgress(a, b) {
@@ -97,17 +149,25 @@ export function mergeProgress(a, b) {
   const times = [a.best, b.best].filter(Boolean);
   return {
     current: newer.current,
-    solved: [...new Set([...a.solved, ...b.solved])],
+    solved: [...new Set([...a.solved, ...b.solved])].sort((x, y) => x - y),
     best: times.length ? Math.min(...times) : 0,
     at: newer.at,
   };
 }
 
-export function exportAll() {
+/** Immer gleich sortiert, damit sich zwei Fassungen als Text vergleichen lassen. */
+export function exportAll(withUndo = true) {
   const data = {};
-  for (const key of Object.keys(localStorage)) {
+  for (const key of Object.keys(localStorage).sort()) {
     const name = key.slice(PREFIX.length);
-    if (isData(key) && (GAME_KEY.test(name) || PROGRESS_KEY.test(name))) data[name] = read(name, null);
+    if (GAME_KEY.test(name)) {
+      const game = cleanGame(read(name, null));
+      if (!game) continue;
+      if (!withUndo) delete game.undo;
+      data[name] = game;
+    } else if (PROGRESS_KEY.test(name)) {
+      data[name] = cleanProgress(read(name, null));
+    }
   }
   return JSON.stringify({ app: 'stars', version: 1, data });
 }

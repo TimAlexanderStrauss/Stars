@@ -1,10 +1,11 @@
 // Macht das Spiel offline spielbar. Online kommt immer die neueste Fassung,
 // ohne Netz die zuletzt geladene.
 
-const CACHE = 'stars-1';
+const CACHE = 'stars-2';
 const FILES = [
   './', 'css/style.css', 'fonts/jost.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/app.js', 'js/board.js', 'js/engine.js', 'js/hints.js', 'js/library.js', 'js/puzzles.js', 'js/store.js',
+  'js/app.js', 'js/board.js', 'js/config.js', 'js/engine.js', 'js/hints.js', 'js/library.js', 'js/online.js', 'js/profile.js',
+  'js/puzzles.js', 'js/store.js',
 ];
 
 self.addEventListener('install', (e) => {

@@ -1,0 +1,31 @@
+rules_version = '2';
+
+// Kein Login: Wer einen Code kennt, darf genau diesen Eintrag lesen und ändern.
+// Codes lassen sich weder auflisten noch erraten.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Spielstand eines Profils (Code mit 16 Zeichen)
+    match /saves/{code} {
+      allow get, delete: if code.matches('[0-9A-HJKMNP-TV-Z]{16}');
+      allow create, update: if code.matches('[0-9A-HJKMNP-TV-Z]{16}')
+        && request.resource.data.keys().hasOnly(['data', 'updated'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() < 900000
+        && request.resource.data.updated is int;
+    }
+
+    // Zeiten in einer Runde mit Freunden (Code mit 10 Zeichen)
+    match /rounds/{code}/players/{player} {
+      allow read, delete: if code.matches('[0-9A-HJKMNP-TV-Z]{10}');
+      allow create, update: if code.matches('[0-9A-HJKMNP-TV-Z]{10}')
+        && player.matches('[0-9a-f]{24}')
+        && request.resource.data.keys().hasOnly(['name', 'days', 'updated'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 20
+        && request.resource.data.days is string
+        && request.resource.data.days.size() < 20000
+        && request.resource.data.updated is int;
+    }
+  }
+}

@@ -12,8 +12,19 @@ Am Handy über „Zum Home-Bildschirm“ installieren, dann läuft es wie eine A
 - Ein Tagesrätsel, das von Montag (leicht) bis Sonntag (Experte) schwerer wird
 - Tipps, die den nächsten logischen Schritt begründen
 - Zwei Markierfarben, Rückgängig, Zeit, helles und dunkles Design
-- Gelöste Rätsel und Zwischenstände werden bei jedem Zug auf dem Gerät gespeichert, ohne Konto und ohne Server
+- Gelöste Rätsel und Zwischenstände werden bei jedem Zug auf dem Gerät gespeichert
+- Optional: automatischer Abgleich zwischen Geräten und Zeitenvergleich mit Freunden
 - Spielstand als Datei sichern und auf einem anderen Gerät laden, beide Stände werden zusammengeführt
+
+## Profile und Runden
+
+Optional, über eine kostenlose Firestore-Datenbank (Firebase). Es gibt kein Passwort und keine E-Mail: Ein geheimer Code mit 16 Zeichen verbindet die eigenen Geräte, ein zweiter Code mit 10 Zeichen eine Runde von Freunden, die ihre Zeiten bei den Tagesrätseln vergleichen.
+
+- Gespeichert wird immer zuerst auf dem Gerät. Online liegt eine Kopie, beim Abgleich werden beide Stände zusammengeführt.
+- Wer einen Code kennt, hat Zugriff auf genau diesen Eintrag. Auflisten lässt sich nichts, dafür sorgt `firestore.rules`.
+- Online stehen nur Spitzname, Spielstand und Zeiten. Löschen geht im Profil unter „Online-Daten löschen“.
+
+Einrichten: Firebase-Projekt mit Firestore anlegen, den Inhalt von `firestore.rules` unter „Regeln“ veröffentlichen und die Projekt-ID in `js/config.js` eintragen. Ohne ID bleibt der Bereich ausgeblendet.
 
 ## Wie die Schwierigkeit entsteht
 

@@ -7,9 +7,11 @@ import {
   FIRST_DAY, LEVEL_NAMES, daily, dailyLevel, fromKey, numbered, toKey, totalNumbers, weekOf,
 } from './library.js';
 import {
-  clearAll, exportAll, importAll, isOpen, loadGame, loadLast, loadProgress, saveGame, saveLast, saveProgress,
-  saveSettings, settings,
+  clearAll, exportAll, importAll, isOpen, lastOpen, loadGame, loadProfile, loadProgress, readRound, saveGame,
+  saveProgress, saveSettings, settings,
 } from './store.js';
+import * as online from './online.js';
+import { renderProfile, setupProfile } from './profile.js';
 
 const view = document.getElementById('view');
 const LEVEL_TEXT = {
@@ -89,9 +91,9 @@ const gameTitle = (id) => {
 
 /** Direkter Weg zurück ins zuletzt gespielte, noch offene Rätsel. */
 function resumeRow() {
-  const id = loadLast();
-  const saved = id && loadGame(id);
-  if (!isOpen(saved)) return '';
+  const last = lastOpen();
+  if (!last) return '';
+  const { id, game: saved } = last;
   const time = settings.showTimer ? `, ${formatTime(saved.seconds)}` : '';
   return `
     <a class="resume" href="#/${id.replace('-', '/')}">
@@ -113,16 +115,43 @@ const installTip = () =>
       </aside>`
     : '';
 
-function showHome() {
+const escape = (text) => text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+/** Zeiten der Freunde, Spalte für Spalte unter den Tagen der Woche. */
+function roundTable(week) {
+  const players = online.available && loadProfile().round ? readRound() : null;
+  if (!players?.length) return '';
+  const keys = week.map(toKey);
+  const score = ([seconds, hints]) => seconds + hints * 1e6; // ohne Tipps schlägt mit Tipps
+  const best = keys.map((k) => Math.min(...players.map((p) => (p.days[k] ? score(p.days[k]) : Infinity))));
+  const rows = [...players]
+    .sort((a, b) => b.me - a.me || a.name.localeCompare(b.name))
+    .map((p) => {
+      const cells = keys.map((k, i) => {
+        const t = p.days[k];
+        if (!t) return '<td><span aria-label="offen">–</span></td>';
+        const first = players.length > 1 && score(t) === best[i];
+        const hints = t[1] ? `<small>${t[1]} ${t[1] === 1 ? 'Tipp' : 'Tipps'}</small>` : '';
+        const time = first ? `<b>${formatTime(t[0])}</b><span class="sr">, am besten</span>` : formatTime(t[0]);
+        return `<td>${time}${hints}</td>`;
+      });
+      return `<tr><th scope="rowgroup" colspan="7">${escape(p.name)}${p.me ? ' (du)' : ''}</th></tr><tr>${cells.join('')}</tr>`;
+    });
+  return `<table class="round-table"><caption class="sr">Zeiten eurer Runde von Montag bis Sonntag</caption><tbody>${rows.join('')}</tbody></table>`;
+}
+
+let homeHtml = '';
+
+function showHome(force = true) {
   document.title = 'Stars';
   const week = weekOf(shownWeek);
   const isThisWeek = week.some((d) => toKey(d) === toKey(new Date()));
   const hasPrevious = week[0] > FIRST_DAY;
   const span = `${dateText(week[0], { day: 'numeric', month: 'long' })} bis ${dateText(week[6], { day: 'numeric', month: 'long' })}`;
-  view.className = 'home';
-  view.innerHTML = `
+  const html = `
     <header class="bar">
       <h1 class="logo">${icon('star')}Stars</h1>
+      ${online.available ? `<button class="round" data-open="profile" aria-label="Profil und Freunde">${icon('user')}</button>` : ''}
       <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
       <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
     </header>
@@ -135,12 +164,17 @@ function showHome() {
         <button class="round small" data-week="7" aria-label="Woche danach" ${isThisWeek ? 'disabled' : ''}>${icon('next')}</button>
       </div>
       <div class="week">${week.map(dayTile).join('')}</div>
+      ${roundTable(week)}
     </section>
     <section aria-labelledby="free-title">
       <h2 id="free-title">Freies Spiel</h2>
       <div class="levels">${Object.keys(LEVEL_NAMES).map(levelRow).join('')}</div>
     </section>
     <footer>Privates Fanprojekt nach dem Spielprinzip „Star Battle“, angeregt durch Stars von Inkwell Games. Keine Verbindung zu Inkwell Games, alle Rätsel sind selbst erzeugt.</footer>`;
+  if (!force && html === homeHtml) return;
+  homeHtml = html;
+  view.className = 'home';
+  view.innerHTML = html;
 }
 
 view.addEventListener('click', (e) => {
@@ -188,6 +222,8 @@ class Game {
     this.done = false;
     const saved = loadGame(id);
     this.wasSolved = !!saved?.stars;
+    this.first = saved?.first || (saved?.stars && !saved.board ? [saved.seconds, saved.hints] : undefined);
+    this.at = saved?.at || 0;
     if (saved?.board) {
       [this.val, this.marks] = unpack(saved.board);
       this.undoStack = saved.undo || [];
@@ -213,15 +249,15 @@ class Game {
   }
 
   save() {
-    const record = { seconds: this.seconds, hints: this.hints };
+    const record = { seconds: this.seconds, hints: this.hints, at: this.at };
     // Einmal gelöst bleibt gelöst, auch während man es erneut spielt.
     if (this.done || this.wasSolved) record.stars = this.solution;
+    if (this.first) record.first = this.first;
     if (!this.done) {
       record.board = pack(this.val, this.marks);
       record.undo = this.undoStack.slice(-HISTORY);
     }
     const ok = saveGame(this.id, record);
-    saveLast(this.id);
     if (!ok && !this.warned) {
       this.warned = true;
       this.say('Dein Browser speichert hier nichts. Beim Schließen geht der Stand verloren.');
@@ -481,6 +517,8 @@ class Game {
 
   changed() {
     this.clearHint();
+    this.at = Date.now();
+    online.syncSoon();
     if (isSolved(this.val, this.groups)) {
       this.finish();
       return;
@@ -493,6 +531,7 @@ class Game {
 
   finish() {
     this.done = true;
+    this.first ??= [this.seconds, this.hints];
     this.save();
     if (!this.date) {
       const p = loadProgress(this.level);
@@ -500,6 +539,7 @@ class Game {
       p.best = p.best ? Math.min(p.best, this.seconds) : this.seconds;
       saveProgress(this.level, p);
     }
+    online.syncSoon(0);
     this.showWin(true);
   }
 
@@ -546,13 +586,50 @@ function route() {
   } else if (kind in LEVEL_NAMES) {
     const number = Number(value);
     if (Number.isInteger(number) && number >= 1 && number <= totalNumbers(kind)) {
-      saveProgress(kind, { ...loadProgress(kind), current: number });
+      const progress = loadProgress(kind);
+      if (progress.current !== number) saveProgress(kind, { ...progress, current: number });
       game = new Game({ id: `${kind}-${number}`, level: kind, number, regions: numbered(kind, number) });
     }
   }
-  if (!game) showHome();
+  if (!game) {
+    showHome();
+    refreshOnline();
+  }
   window.scrollTo(0, 0);
 }
+
+// ---------------------------------------------------------------------------
+// Abgleich mit anderen Geräten
+// ---------------------------------------------------------------------------
+
+let lastPull = 0;
+
+function refreshOnline(maxAge = 20000) {
+  if (!online.available || !loadProfile().code || Date.now() - lastPull < maxAge) return;
+  lastPull = Date.now();
+  online.sync().then(updateRound);
+}
+
+function updateRound() {
+  online.refreshRound().then((changed) => changed && !game && showHome(false)).catch(() => {});
+}
+
+online.onChange((changed) => {
+  if (profileBox.open) renderProfile(profileBox);
+  if (!changed) return;
+  if (!game) {
+    showHome(false);
+    return;
+  }
+  // Wurde das offene Rätsel woanders weitergespielt, dort anknüpfen.
+  const stored = loadGame(game.id);
+  if (stored && (stored.at || 0) > game.at && game.before === undefined) {
+    clearInterval(game.timer);
+    const { id, level, number, date, regions } = game;
+    game = new Game({ id, level, number, date, regions });
+    if (!game.done) game.say('Weiter geht’s mit dem Stand von deinem anderen Gerät.');
+  }
+});
 
 document.addEventListener('keydown', (e) => {
   if (!game || !(e.ctrlKey || e.metaKey) || document.querySelector('dialog[open]')) return;
@@ -572,8 +649,16 @@ document.addEventListener('keydown', (e) => {
 const saveNow = () => {
   if (game && !game.done && game.touched()) game.save();
 };
-document.addEventListener('visibilitychange', () => document.hidden && saveNow());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    saveNow();
+    online.flush();
+  } else {
+    refreshOnline(0);
+  }
+});
 window.addEventListener('pagehide', saveNow);
+window.addEventListener('online', () => refreshOnline(0));
 
 // ---------------------------------------------------------------------------
 // Anleitung und Einstellungen
@@ -581,6 +666,7 @@ window.addEventListener('pagehide', saveNow);
 
 const help = document.getElementById('help');
 const settingsBox = document.getElementById('settings');
+const profileBox = document.getElementById('profile');
 
 help.innerHTML = `
   <h2 id="help-title">So geht’s</h2>
@@ -620,14 +706,14 @@ function renderSettings() {
         .map(([v, t]) => `<option value="${v}" ${settings.theme === v ? 'selected' : ''}>${t}</option>`)
         .join('')}</select></label>
     <h3>Spielstand</h3>
-    <p class="fine">Dein Fortschritt liegt nur auf diesem Gerät. Zum Übertragen hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt. Hast du dasselbe Rätsel auf beiden angefangen, gilt der neuere Stand.</p>
+    <p class="fine">Dein Fortschritt liegt auf diesem Gerät. Zum Übertragen von Hand hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt. Hast du dasselbe Rätsel auf beiden angefangen, gilt der neuere Stand.</p>
     <div class="backup">
       <button data-export>Sichern</button>
       <button data-import>Laden</button>
       <input type="file" accept=".txt,text/plain" hidden>
     </div>
     <p class="fine" data-result role="status"></p>
-    <button class="danger" data-clear>Alle Spielstände löschen</button>
+    <button class="danger" data-clear>Alle Spielstände auf diesem Gerät löschen</button>
     <form method="dialog"><button class="primary">Fertig</button></form>`;
 }
 
@@ -693,11 +779,14 @@ settingsBox.addEventListener('click', (e) => {
   if (!b) return;
   if (!b.dataset.sure) {
     b.dataset.sure = '1';
-    b.textContent = 'Wirklich alles löschen?';
+    b.textContent = loadProfile().code
+      ? 'Wirklich löschen und Gerät vom Profil trennen?'
+      : 'Wirklich alles löschen?';
     return;
   }
   clearInterval(game?.timer);
   game = null;
+  online.disconnect(); // sonst käme beim nächsten Abgleich alles zurück
   clearAll();
   settingsBox.close();
   if (location.hash === '#/' || !location.hash) showHome();
@@ -708,6 +797,7 @@ document.addEventListener('click', (e) => {
   const open = e.target.closest('[data-open]');
   if (open) {
     if (open.dataset.open === 'settings') renderSettings();
+    if (open.dataset.open === 'profile') renderProfile(profileBox);
     document.getElementById(open.dataset.open).showModal();
   }
   // Klick neben den Dialog schließt ihn
@@ -718,8 +808,15 @@ document.addEventListener('click', (e) => {
 });
 
 applyTheme();
+setupProfile(profileBox, {
+  beforeSync: saveNow,
+  afterChange() {
+    if (!game) showHome(false);
+  },
+});
 window.addEventListener('hashchange', route);
 route();
+refreshOnline();
 
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && window.isSecureContext) {

@@ -55,3 +55,39 @@ test('kaputte oder fremde Dateien ändern nichts', () => {
   assert.deepEqual([...memory.keys()], ['stars.progress.leicht']);
   assert.deepEqual(store.loadProgress('leicht'), { current: 0, solved: [2], best: 0, at: 0 });
 });
+
+test('der jüngste Zug entscheidet, die erste Lösung zählt', () => {
+  const a = { board, undo: [], seconds: 40, hints: 0, at: 100 };
+  const b = { board, undo: [], seconds: 90, hints: 0, at: 90 };
+  assert.equal(store.mergeGame(a, b).seconds, 40);
+  assert.equal(store.mergeGame(a, { ...b, at: 100 }).seconds, 90);
+  const first = { stars, seconds: 300, hints: 1, first: [300, 1], at: 10 };
+  const again = { stars, seconds: 20, hints: 0, first: [20, 0], at: 99 };
+  assert.deepEqual(store.mergeGame(again, first).first, [300, 1]);
+  assert.deepEqual(store.mergeGame(first, again).first, [300, 1]);
+});
+
+test('zwei Geräte sehen nach dem Abgleich denselben Text', () => {
+  memory.clear();
+  put('game.tag-2026-12-28', { stars, seconds: 9, hints: 2, first: [9, 2], at: 5 });
+  put('progress.mittel', { current: 2, solved: [3, 1], best: 9, at: 5 });
+  const a = store.exportAll(false);
+  memory.clear();
+  put('progress.mittel', { current: 1, solved: [2], best: 0, at: 1 });
+  store.importAll(a);
+  const b = store.exportAll(false);
+  store.importAll(b);
+  assert.equal(store.exportAll(false), b);
+  assert.deepEqual(store.dailyResults(), { '2026-12-28': [9, 2] });
+});
+
+test('Profil: neuerer Name gewinnt, der Code bleibt, Unsinn wird ignoriert', () => {
+  memory.clear();
+  store.saveProfile({ code: 'A', name: 'Alt', round: '' }, 10);
+  store.mergeProfile({ name: 'Neu', round: 'ABCDE01234', at: 20 });
+  assert.deepEqual(store.loadProfile(), { code: 'A', name: 'Neu', round: 'ABCDE01234', at: 20 });
+  store.mergeProfile({ name: 'X', round: '../saves', at: 30 });
+  store.mergeProfile({ name: 5, round: '', at: 30 });
+  store.mergeProfile(undefined);
+  assert.equal(store.loadProfile().name, 'Neu');
+});
