@@ -1,0 +1,722 @@
+import {
+  CELLS, EMPTY, STAR, CROSS, STARS, N, buildGroups, conflicts, directCrosses, isSolved, solve,
+} from './engine.js';
+import { Board, figure, icon, miniConstellation } from './board.js';
+import { makeHint } from './hints.js';
+import {
+  FIRST_DAY, LEVEL_NAMES, daily, dailyLevel, fromKey, numbered, toKey, totalNumbers, weekOf,
+} from './library.js';
+import {
+  clearAll, exportAll, importAll, isOpen, loadGame, loadLast, loadProgress, saveGame, saveLast, saveProgress,
+  saveSettings, settings,
+} from './store.js';
+
+const view = document.getElementById('view');
+const LEVEL_TEXT = {
+  leicht: 'Ohne Vorausdenken lösbar',
+  mittel: 'Reihen zusammenzählen, Sackgassen sehen',
+  schwer: 'Ab und zu ein paar Züge vorausdenken',
+  experte: 'Lange Gedankenketten',
+};
+const HISTORY = 80;
+
+const formatTime = (s) => {
+  const p = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  const m = Math.floor(s / 60) % 60;
+  return h ? `${h}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`;
+};
+const dateText = (d, opt) => d.toLocaleDateString('de-DE', opt);
+
+// ---------------------------------------------------------------------------
+// Übersicht
+// ---------------------------------------------------------------------------
+
+let shownWeek = new Date();
+
+function dayTile(date) {
+  const key = toKey(date);
+  const today = toKey(new Date());
+  const future = key > today;
+  const game = future ? null : loadGame(`tag-${key}`);
+  const level = LEVEL_NAMES[dailyLevel(date)];
+  const status = game?.stars ? 'gelöst' : game ? 'angefangen' : 'offen';
+  const inner = `
+    <span class="day-name">${dateText(date, { weekday: 'short' }).replace('.', '')}</span>
+    <span class="day-pic">${
+      game?.stars ? miniConstellation(game.stars) : `<b>${date.getDate()}</b>`
+    }</span>
+    <span class="day-level">${level}</span>`;
+  const label = `${dateText(date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${level}`;
+  if (future) return `<span class="day future" aria-label="${label}, noch nicht verfügbar">${inner}</span>`;
+  const cls = ['day', key === today && 'today', game?.stars && 'done', isOpen(game) && 'begun'];
+  return `<a class="${cls.filter(Boolean).join(' ')}" href="#/tag/${key}" aria-label="${label}, ${status}">${inner}</a>`;
+}
+
+function levelRow(level) {
+  const p = loadProgress(level);
+  const next = p.current && !p.solved.includes(p.current) ? p.current : nextNumber(level);
+  const begun = isOpen(loadGame(`${level}-${next}`));
+  const facts = p.solved.length
+    ? `${p.solved.length} gelöst, Bestzeit ${formatTime(p.best)}`
+    : LEVEL_TEXT[level];
+  return `
+    <a class="level" href="#/${level}/${next}">
+      <span class="level-stars" aria-hidden="true">${Object.keys(LEVEL_NAMES)
+        .map((l, i, all) => `<i class="${i <= all.indexOf(level) ? 'on' : ''}">${icon('star')}</i>`)
+        .join('')}</span>
+      <span class="level-text"><strong>${LEVEL_NAMES[level]}</strong><span>${facts}</span></span>
+      <span class="level-go">${begun ? 'Weiter' : 'Spielen'}<small>Nr. ${next}</small></span>
+    </a>`;
+}
+
+/** Kleinste Nummer, die noch nicht gelöst ist. */
+function nextNumber(level, after = 0) {
+  const solved = new Set(loadProgress(level).solved);
+  const total = totalNumbers(level);
+  for (let k = 0; k < total; k++) {
+    const n = ((after + k) % total) + 1;
+    if (!solved.has(n)) return n;
+  }
+  return 1;
+}
+
+const gameTitle = (id) => {
+  const [kind, ...rest] = id.split('-');
+  if (kind !== 'tag') return `${LEVEL_NAMES[kind]} Nr. ${rest[0]}`;
+  return dateText(fromKey(rest.join('-')), { weekday: 'long', day: 'numeric', month: 'long' });
+};
+
+/** Direkter Weg zurück ins zuletzt gespielte, noch offene Rätsel. */
+function resumeRow() {
+  const id = loadLast();
+  const saved = id && loadGame(id);
+  if (!isOpen(saved)) return '';
+  const time = settings.showTimer ? `, ${formatTime(saved.seconds)}` : '';
+  return `
+    <a class="resume" href="#/${id.replace('-', '/')}">
+      <span><strong>Weiterspielen</strong><span>${gameTitle(id)}${time}</span></span>${icon('next')}
+    </a>`;
+}
+
+// iOS löscht Daten von Webseiten nach einiger Zeit, von Home-Bildschirm-Apps nicht.
+const installTip = () =>
+  navigator.standalone === false && settings.installTip
+    ? `<aside class="note">
+        <p><b>Damit dein Fortschritt bleibt:</b> Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Fang am besten gleich dort an, denn die App führt einen eigenen Spielstand.</p>
+        <button data-hide-tip>Verstanden</button>
+      </aside>`
+    : '';
+
+function showHome() {
+  document.title = 'Stars';
+  const week = weekOf(shownWeek);
+  const isThisWeek = week.some((d) => toKey(d) === toKey(new Date()));
+  const hasPrevious = week[0] > FIRST_DAY;
+  const span = `${dateText(week[0], { day: 'numeric', month: 'long' })} bis ${dateText(week[6], { day: 'numeric', month: 'long' })}`;
+  view.className = 'home';
+  view.innerHTML = `
+    <header class="bar">
+      <h1 class="logo">${icon('star')}Stars</h1>
+      <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
+      <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
+    </header>
+    ${installTip()}
+    ${resumeRow()}
+    <section aria-labelledby="week-title">
+      <div class="section-head">
+        <h2 id="week-title">${isThisWeek ? 'Diese Woche' : span}</h2>
+        <button class="round small" data-week="-7" aria-label="Woche davor" ${hasPrevious ? '' : 'disabled'}>${icon('back')}</button>
+        <button class="round small" data-week="7" aria-label="Woche danach" ${isThisWeek ? 'disabled' : ''}>${icon('next')}</button>
+      </div>
+      <div class="week">${week.map(dayTile).join('')}</div>
+    </section>
+    <section aria-labelledby="free-title">
+      <h2 id="free-title">Freies Spiel</h2>
+      <div class="levels">${Object.keys(LEVEL_NAMES).map(levelRow).join('')}</div>
+    </section>
+    <footer>Privates Fanprojekt nach dem Spielprinzip „Star Battle“, angeregt durch Stars von Inkwell Games. Keine Verbindung zu Inkwell Games, alle Rätsel sind selbst erzeugt.</footer>`;
+}
+
+view.addEventListener('click', (e) => {
+  if (e.target.closest('[data-hide-tip]')) {
+    settings.installTip = false;
+    saveSettings();
+    showHome();
+    return;
+  }
+  const week = e.target.closest('[data-week]');
+  if (week) {
+    shownWeek = new Date(
+      shownWeek.getFullYear(), shownWeek.getMonth(), shownWeek.getDate() + Number(week.dataset.week)
+    );
+    showHome();
+    view.querySelector(`[data-week="${week.dataset.week}"]:not(:disabled)`)?.focus();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Spiel
+// ---------------------------------------------------------------------------
+
+const VAL_CHARS = { [EMPTY]: '.', [STAR]: '*', [CROSS]: 'x' };
+const CHAR_VALS = { '.': EMPTY, '*': STAR, x: CROSS };
+const pack = (val, marks) => val.map((v) => VAL_CHARS[v]).join('') + marks.join('');
+const unpack = (s) => [
+  [...s.slice(0, CELLS)].map((ch) => CHAR_VALS[ch]),
+  [...s.slice(CELLS)].map(Number),
+];
+
+class Game {
+  constructor({ id, level, number, date, regions }) {
+    Object.assign(this, { id, level, number, date, regions });
+    this.groups = buildGroups(regions);
+    this.solution = solve(regions, 1)[0];
+    this.tool = 'set';
+    this.hint = null;
+    this.redoStack = [];
+    this.val = new Array(CELLS).fill(EMPTY);
+    this.marks = new Array(CELLS).fill(0);
+    this.undoStack = [];
+    this.seconds = 0;
+    this.hints = 0;
+    this.done = false;
+    const saved = loadGame(id);
+    this.wasSolved = !!saved?.stars;
+    if (saved?.board) {
+      [this.val, this.marks] = unpack(saved.board);
+      this.undoStack = saved.undo || [];
+    } else if (saved) {
+      this.done = true;
+      for (const i of this.solution) this.val[i] = STAR;
+    }
+    if (saved) {
+      this.seconds = saved.seconds;
+      this.hints = saved.hints || 0;
+    }
+    this.render();
+    this.timer = setInterval(() => this.tick(), 1000);
+  }
+
+  destroy() {
+    clearInterval(this.timer);
+    if (!this.done && this.touched()) this.save();
+  }
+
+  touched() {
+    return this.undoStack.length > 0 || this.val.some((v) => v !== EMPTY) || this.marks.some((m) => m);
+  }
+
+  save() {
+    const record = { seconds: this.seconds, hints: this.hints };
+    // Einmal gelöst bleibt gelöst, auch während man es erneut spielt.
+    if (this.done || this.wasSolved) record.stars = this.solution;
+    if (!this.done) {
+      record.board = pack(this.val, this.marks);
+      record.undo = this.undoStack.slice(-HISTORY);
+    }
+    const ok = saveGame(this.id, record);
+    saveLast(this.id);
+    if (!ok && !this.warned) {
+      this.warned = true;
+      this.say('Dein Browser speichert hier nichts. Beim Schließen geht der Stand verloren.');
+    }
+  }
+
+  tick() {
+    if (this.done || document.hidden || document.querySelector('dialog[open]')) return;
+    this.seconds++;
+    this.showTime();
+    if (this.seconds % 5 === 0 && this.touched()) this.save();
+  }
+
+  showTime() {
+    this.clock.textContent = formatTime(this.seconds);
+    this.clock.hidden = !settings.showTimer;
+  }
+
+  render() {
+    const title = this.date ? dateText(this.date, { weekday: 'long', day: 'numeric', month: 'long' }) : `${LEVEL_NAMES[this.level]} Nr. ${this.number}`;
+    document.title = `${title} – Stars`;
+    view.className = 'play';
+    view.innerHTML = `
+      <header class="bar">
+        <a class="round" href="#/" aria-label="Zur Übersicht">${icon('back')}</a>
+        <h1 class="title">${title}${this.date ? `<small>${LEVEL_NAMES[this.level]}</small>` : ''}</h1>
+        <span class="clock" role="timer" aria-label="Spielzeit"></span>
+        <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
+        <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
+      </header>
+      <div class="board"></div>
+      <div class="panel">
+        <div class="tools">
+          <div class="modes" role="radiogroup" aria-label="Werkzeug">
+            <button role="radio" data-tool="set">${icon('cross')}${icon('star')}<span>Setzen</span></button>
+            <button role="radio" data-tool="mark1"><i class="swatch one"></i><span>Violett</span></button>
+            <button role="radio" data-tool="mark2"><i class="swatch two"></i><span>Türkis</span></button>
+          </div>
+          <div class="actions">
+            <button data-do="undo">${icon('undo')}<span>Zurück</span></button>
+            <button data-do="redo">${icon('redo')}<span>Vor</span></button>
+            <button data-do="tip">${icon('hint')}<span>Tipp</span></button>
+            <button data-do="reset">${icon('reset')}<span>Leeren</span></button>
+          </div>
+        </div>
+        <div class="message" aria-live="polite"></div>
+      </div>`;
+    this.clock = view.querySelector('.clock');
+    this.message = view.querySelector('.message');
+    this.board = new Board(view.querySelector('.board'), this.regions, {
+      down: (cell, right) => this.down(cell, right),
+      enter: (cell) => this.enter(cell),
+      up: (cell, moved) => this.up(cell, moved),
+      key: (e, cell) => this.key(e, cell),
+    });
+    view.querySelector('.tools').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (b?.dataset.tool) this.setTool(b.dataset.tool);
+      else if (b) this[b.dataset.do]();
+    });
+    view.querySelector('.modes').addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const tools = ['set', 'mark1', 'mark2'];
+      this.setTool(tools[(tools.indexOf(this.tool) + step + 3) % 3]);
+      view.querySelector(`[data-tool="${this.tool}"]`).focus();
+    });
+    this.setTool('set');
+    this.showTime();
+    this.draw();
+    if (this.done) this.showWin(false);
+  }
+
+  setTool(tool) {
+    this.tool = tool;
+    for (const b of view.querySelectorAll('[data-tool]')) {
+      const on = b.dataset.tool === tool;
+      b.setAttribute('aria-checked', on);
+      b.tabIndex = on ? 0 : -1;
+    }
+  }
+
+  // --- Eingabe ---
+
+  autoCrosses() {
+    return new Set(settings.autoCross ? directCrosses(this.val, this.groups) : []);
+  }
+
+  /** Ein Strich (Tippen oder Wischen) ist genau ein Rückgängig-Schritt. */
+  begin() {
+    this.before = pack(this.val, this.marks);
+  }
+
+  commit() {
+    if (this.before === undefined) return;
+    if (pack(this.val, this.marks) !== this.before) {
+      this.undoStack.push(this.before);
+      if (this.undoStack.length > HISTORY) this.undoStack.shift();
+      this.redoStack = [];
+      this.changed();
+    }
+    this.before = undefined;
+  }
+
+  down(cell, right) {
+    if (this.done) return;
+    this.begin();
+    if (this.tool !== 'set') {
+      const color = this.tool === 'mark1' ? 1 : 2;
+      this.brush = { marks: this.marks[cell] === color ? 0 : color, only: this.marks[cell] === color ? color : null };
+      this.paint(cell);
+    } else if (right) {
+      this.val[cell] = this.val[cell] === STAR ? EMPTY : STAR;
+      this.brush = null;
+    } else if (this.val[cell] === EMPTY && !this.autoCrosses().has(cell)) {
+      this.val[cell] = CROSS;
+      this.brush = { val: CROSS, fresh: true };
+    } else {
+      // Ob Tippen oder Wischen gemeint ist, zeigt sich erst beim Loslassen.
+      this.brush = { val: this.val[cell] === CROSS ? EMPTY : null, start: cell };
+    }
+    this.draw();
+  }
+
+  paint(cell) {
+    const b = this.brush;
+    if (!b) return;
+    if (b.marks !== undefined) {
+      if (b.only === null || this.marks[cell] === b.only) this.marks[cell] = b.marks;
+    } else if (b.val === CROSS && this.val[cell] === EMPTY) {
+      this.val[cell] = CROSS;
+    } else if (b.val === EMPTY && this.val[cell] === CROSS) {
+      this.val[cell] = EMPTY;
+    }
+  }
+
+  enter(cell) {
+    if (this.done || !this.brush) return;
+    if (this.brush.start !== undefined) {
+      this.paint(this.brush.start);
+      this.brush.start = undefined;
+    }
+    this.paint(cell);
+    this.draw();
+  }
+
+  up(cell, moved) {
+    if (this.done) return;
+    if (!moved && this.brush?.start !== undefined) this.cycle(cell);
+    this.brush = null;
+    this.commit();
+    this.draw();
+  }
+
+  cycle(cell) {
+    const crossed = this.val[cell] === CROSS || this.autoCrosses().has(cell);
+    this.val[cell] = this.val[cell] === STAR ? EMPTY : crossed ? STAR : CROSS;
+  }
+
+  key(e, cell) {
+    if (this.done || e.ctrlKey || e.metaKey || e.altKey) return;
+    const set = (v) => () => (this.val[cell] = this.val[cell] === v ? EMPTY : v);
+    const mark = (c) => () => (this.marks[cell] = this.marks[cell] === c ? 0 : c);
+    const action = {
+      ' ': () => this.cycle(cell),
+      enter: () => this.cycle(cell),
+      x: set(CROSS),
+      s: set(STAR),
+      1: mark(1),
+      2: mark(2),
+      backspace: () => (this.val[cell] = EMPTY),
+      delete: () => (this.val[cell] = EMPTY),
+    }[e.key.toLowerCase()];
+    if (!action) return;
+    e.preventDefault();
+    this.begin();
+    action();
+    this.commit();
+    this.draw();
+  }
+
+  // --- Knöpfe ---
+
+  travel(from, to) {
+    if (this.done || !from.length) return;
+    to.push(pack(this.val, this.marks));
+    [this.val, this.marks] = unpack(from.pop());
+    this.changed();
+    this.draw();
+  }
+  undo() {
+    this.travel(this.undoStack, this.redoStack);
+  }
+  redo() {
+    this.travel(this.redoStack, this.undoStack);
+  }
+
+  reset() {
+    if (this.done) {
+      this.done = false;
+      this.wasSolved = true;
+      this.seconds = 0;
+      this.hints = 0;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.val.fill(EMPTY);
+      this.marks.fill(0);
+      this.render();
+      return;
+    }
+    this.begin();
+    this.val.fill(EMPTY);
+    this.marks.fill(0);
+    this.commit();
+    this.draw();
+    if (this.undoStack.length) this.say('Feld geleert. Mit „Zurück“ holst du den Stand wieder.');
+  }
+
+  tip() {
+    if (this.done) return;
+    if (!this.hint) this.hints++;
+    this.hint = makeHint(this.val, this.solution, this.groups, settings.autoCross);
+    if (!this.hint) return;
+    this.draw();
+    this.message.innerHTML = `
+      <p>${this.hint.text}</p>
+      <div class="message-actions">
+        <button class="primary" data-apply>${this.hint.action}</button>
+        <button data-close>Schließen</button>
+      </div>`;
+    this.message.className = 'message open hinting';
+    this.message.querySelector('[data-close]').onclick = () => {
+      this.clearHint();
+      this.draw();
+    };
+    this.message.querySelector('[data-apply]').onclick = () => {
+      const { changes } = this.hint;
+      this.begin();
+      for (const [i, v] of changes) this.val[i] = v;
+      this.commit();
+      this.draw();
+    };
+  }
+
+  // --- Anzeige ---
+
+  say(text) {
+    this.message.className = text ? 'message open' : 'message';
+    this.message.innerHTML = text ? `<p>${text}</p>` : '';
+  }
+
+  clearHint() {
+    this.hint = null;
+    this.say('');
+  }
+
+  changed() {
+    this.clearHint();
+    if (isSolved(this.val, this.groups)) {
+      this.finish();
+      return;
+    }
+    if (this.val.filter((v) => v === STAR).length === N * STARS) {
+      this.say('Alle 18 Sterne liegen, aber irgendwo stimmt etwas noch nicht.');
+    }
+    this.save();
+  }
+
+  finish() {
+    this.done = true;
+    this.save();
+    if (!this.date) {
+      const p = loadProgress(this.level);
+      if (!p.solved.includes(this.number)) p.solved.push(this.number);
+      p.best = p.best ? Math.min(p.best, this.seconds) : this.seconds;
+      saveProgress(this.level, p);
+    }
+    this.showWin(true);
+  }
+
+  showWin(animate) {
+    this.board.showFigure(this.solution, animate);
+    view.classList.add('finished');
+    const hints = this.hints ? ` mit ${this.hints} ${this.hints === 1 ? 'Tipp' : 'Tipps'}` : '';
+    const next = this.date ? '#/' : `#/${this.level}/${nextNumber(this.level, this.number)}`;
+    this.message.className = 'message open win';
+    this.message.innerHTML = `
+      <p><strong>Gelöst in ${formatTime(this.seconds)}</strong>${hints}</p>
+      <div class="message-actions">
+        <a class="primary" href="${next}">${this.date ? 'Zur Übersicht' : 'Nächstes Rätsel'}</a>
+        <button data-again>Nochmal spielen</button>
+      </div>`;
+    this.message.querySelector('[data-again]').onclick = () => this.reset();
+  }
+
+  draw() {
+    const auto = this.done ? new Set() : this.autoCrosses();
+    const shown = this.val.map((v, i) => (auto.has(i) ? CROSS : v));
+    const errors = settings.showErrors && !this.done ? conflicts(this.val, this.groups) : new Set();
+    this.board.update({ shown, auto, marks: this.done ? new Array(CELLS).fill(0) : this.marks, errors, hint: this.hint });
+    view.querySelector('[data-do="undo"]').disabled = !this.undoStack.length;
+    view.querySelector('[data-do="redo"]').disabled = !this.redoStack.length;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
+let game = null;
+
+function route() {
+  game?.destroy();
+  game = null;
+  const [, kind, value] = location.hash.split('/');
+  if (kind === 'tag') {
+    const date = fromKey(value || '');
+    if (date && toKey(date) <= toKey(new Date()) && date >= FIRST_DAY) {
+      game = new Game({ id: `tag-${value}`, level: dailyLevel(date), date, regions: daily(date) });
+    }
+  } else if (kind in LEVEL_NAMES) {
+    const number = Number(value);
+    if (Number.isInteger(number) && number >= 1 && number <= totalNumbers(kind)) {
+      saveProgress(kind, { ...loadProgress(kind), current: number });
+      game = new Game({ id: `${kind}-${number}`, level: kind, number, regions: numbered(kind, number) });
+    }
+  }
+  if (!game) showHome();
+  window.scrollTo(0, 0);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (!game || !(e.ctrlKey || e.metaKey) || document.querySelector('dialog[open]')) return;
+  const key = e.key.toLowerCase();
+  if (key === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) game.redo();
+    else game.undo();
+  } else if (key === 'y') {
+    e.preventDefault();
+    game.redo();
+  }
+});
+
+// Beim Wechsel in eine andere App oder Schließen sofort sichern. iOS beendet
+// Seiten im Hintergrund ohne weitere Ankündigung.
+const saveNow = () => {
+  if (game && !game.done && game.touched()) game.save();
+};
+document.addEventListener('visibilitychange', () => document.hidden && saveNow());
+window.addEventListener('pagehide', saveNow);
+
+// ---------------------------------------------------------------------------
+// Anleitung und Einstellungen
+// ---------------------------------------------------------------------------
+
+const help = document.getElementById('help');
+const settingsBox = document.getElementById('settings');
+
+help.innerHTML = `
+  <h2 id="help-title">So geht’s</h2>
+  <p>Setze Sterne, bis in <b>jeder Zeile, jeder Spalte und jeder Region genau zwei</b> liegen. Sterne dürfen sich <b>nie berühren</b>, auch nicht über Eck. Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf.</p>
+  <h3>Bedienung</h3>
+  <ul>
+    <li>Einmal tippen setzt ein X, zweimal einen Stern, dreimal leert das Feld.</li>
+    <li>Wischen streicht mehrere Felder aus. Von einem X aus wischen löscht sie wieder.</li>
+    <li>Mit den Farben markierst du Felder, in denen du einen Stern vermutest.</li>
+    <li class="keys">Tastatur: Pfeile, Leertaste, <kbd>S</kbd> Stern, <kbd>X</kbd> Kreuz, <kbd>1</kbd> und <kbd>2</kbd> Farben, <kbd>Strg</kbd>+<kbd>Z</kbd> zurück. Rechtsklick setzt direkt einen Stern.</li>
+  </ul>
+  <h3>Drei Kniffe für den Anfang</h3>
+  <div class="tricks">
+    <figure>${figure(['xxxxx', 'x*x*x', 'xxxxx'], ['aaaaa', 'abbba', 'aaaaa'])}<figcaption>Drei Felder in einer Reihe: Die Sterne müssen an die Enden.</figcaption></figure>
+    <figure>${figure(['.xx.', '....', '.xx.'], ['aaaa', 'abba', 'aaaa'], ['11', '12'])}<figcaption>Einer der zwei getönten Plätze wird ein Stern. Darüber und darunter ist nichts mehr frei.</figcaption></figure>
+    <figure>${figure(['....xx', '....xx', '......'], ['aabbcc', 'aabbcc', 'dddccc'], ['00', '01', '10', '11', '02', '03', '12', '13'])}<figcaption>Zwei Regionen füllen zwei Zeilen: Sie liefern dort schon alle vier Sterne.</figcaption></figure>
+  </div>
+  <p>Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung.</p>
+  <form method="dialog"><button class="primary">Alles klar</button></form>`;
+
+const TOGGLES = [
+  ['autoCross', 'X automatisch setzen', 'Rund um Sterne und in vollen Reihen und Regionen'],
+  ['showErrors', 'Regelverstöße sofort zeigen', 'Sonst merkst du Fehler erst am Schluss'],
+  ['showTimer', 'Zeit anzeigen', ''],
+];
+
+function renderSettings() {
+  settingsBox.innerHTML = `
+    <h2 id="settings-title">Einstellungen</h2>
+    ${TOGGLES.map(
+      ([key, label, note]) => `
+      <label class="toggle"><span>${label}${note ? `<small>${note}</small>` : ''}</span>
+        <input type="checkbox" role="switch" data-setting="${key}" ${settings[key] ? 'checked' : ''}></label>`
+    ).join('')}
+    <label class="toggle"><span>Farben</span>
+      <select data-setting="theme">${[['auto', 'Wie das Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]
+        .map(([v, t]) => `<option value="${v}" ${settings.theme === v ? 'selected' : ''}>${t}</option>`)
+        .join('')}</select></label>
+    <h3>Spielstand</h3>
+    <p class="fine">Dein Fortschritt liegt nur auf diesem Gerät. Zum Übertragen hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt, nichts geht verloren.</p>
+    <div class="backup">
+      <button data-export>Sichern</button>
+      <button data-import>Laden</button>
+      <input type="file" accept=".txt,text/plain" hidden>
+    </div>
+    <p class="fine" data-result role="status"></p>
+    <button class="danger" data-clear>Alle Spielstände löschen</button>
+    <form method="dialog"><button class="primary">Fertig</button></form>`;
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = settings.theme;
+}
+
+const report = (text) => (settingsBox.querySelector('[data-result]').textContent = text);
+
+async function exportProgress() {
+  saveNow();
+  const file = new File([exportAll()], `stars-spielstand-${toKey(new Date())}.txt`, { type: 'text/plain' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  report('Datei heruntergeladen.');
+}
+
+async function importProgress(file) {
+  saveNow();
+  if (!importAll(await file.text())) {
+    report('Das hat nicht geklappt. Ist das eine Sicherung aus diesem Spiel?');
+    return;
+  }
+  // Das offene Spiel nicht über den geladenen Stand schreiben
+  clearInterval(game?.timer);
+  game = null;
+  route();
+  report('Geladen und zusammengeführt.');
+}
+
+settingsBox.addEventListener('change', (e) => {
+  if (e.target.type === 'file') {
+    if (e.target.files[0]) importProgress(e.target.files[0]);
+    e.target.value = '';
+    return;
+  }
+  const key = e.target.dataset.setting;
+  if (!key) return;
+  settings[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  saveSettings();
+  applyTheme();
+  if (game) {
+    game.showTime();
+    game.draw();
+  }
+});
+
+settingsBox.addEventListener('click', (e) => {
+  if (e.target.closest('[data-export]')) exportProgress();
+  if (e.target.closest('[data-import]')) settingsBox.querySelector('input[type=file]').click();
+  const b = e.target.closest('[data-clear]');
+  if (!b) return;
+  if (!b.dataset.sure) {
+    b.dataset.sure = '1';
+    b.textContent = 'Wirklich alles löschen?';
+    return;
+  }
+  clearInterval(game?.timer);
+  game = null;
+  clearAll();
+  settingsBox.close();
+  if (location.hash === '#/' || !location.hash) showHome();
+  else location.hash = '#/';
+});
+
+document.addEventListener('click', (e) => {
+  const open = e.target.closest('[data-open]');
+  if (open) {
+    if (open.dataset.open === 'settings') renderSettings();
+    document.getElementById(open.dataset.open).showModal();
+  }
+  // Klick neben den Dialog schließt ihn
+  if (e.target.matches('dialog[open]')) {
+    const r = e.target.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();
+  }
+});
+
+applyTheme();
+window.addEventListener('hashchange', route);
+route();
+
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
