@@ -1,68 +1,58 @@
-// Abgleich zwischen Geräten und Zeiten in einer Runde, über Firestore.
+// Spielstand im Konto, Freunde und ihre Zeiten, über Firestore.
 //
-// Der Spielstand liegt immer zuerst auf dem Gerät. Online liegt eine Kopie
-// unter einem geheimen Code; beide Seiten werden bei jedem Abgleich
-// zusammengeführt, nie blind überschrieben.
+// Der Spielstand liegt immer zuerst auf dem Gerät. Online liegt eine Kopie;
+// beide Seiten werden bei jedem Abgleich zusammengeführt, nie blind überschrieben.
 
-import { API, PROJECT_ID } from './config.js';
-import { dailyResults, exportAll, importAll, loadProfile, mergeProfile, readRound, saveProfile, saveRound } from './store.js';
+import { FIREBASE, HOSTS } from './config.js';
+import { available, deleteAccount, idToken, justSignedIn, send, signedIn } from './auth.js';
+import {
+  cleanResults, clearAll, exportAll, importAll, loadFriends, loadMe, loadSession, results, saveFriends, saveMe,
+  saveSession,
+} from './store.js';
 
-export const available = PROJECT_ID !== '';
-
-const ROOT = `projects/${PROJECT_ID}/databases/(default)/documents`;
+const ROOT = `projects/${FIREBASE.projectId}/databases/(default)/documents`;
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // ohne I, L, O, U
-const PROFILE_LENGTH = 16;
-const ROUND_LENGTH = 10;
+const CODE_LENGTH = 8;
+const NAME_LENGTH = 20;
 
-function newCode(length) {
-  return [...crypto.getRandomValues(new Uint8Array(length))].map((b) => ALPHABET[b % 32]).join('');
-}
+const newCode = () =>
+  [...crypto.getRandomValues(new Uint8Array(CODE_LENGTH))].map((b) => ALPHABET[b % 32]).join('');
 
 /** Tippfehler verzeihen: Kleinschreibung, Striche, O statt 0, I oder L statt 1. */
 export function cleanCode(text) {
   return text.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
 }
-
-export const showCode = (code) => code.match(code.length === PROFILE_LENGTH ? /.{4}/g : /.{5}/g).join('-');
-
-async function playerId(code) {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`stars-spieler:${code}`));
-  return [...new Uint8Array(hash)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+export const showCode = (code) => `${code.slice(0, 4)}-${code.slice(4)}`;
+export const cleanName = (name) => name.trim().slice(0, NAME_LENGTH).trim() || 'Spieler';
 
 // --- Firestore über REST ---
 
-class OnlineError extends Error {
-  constructor(status) {
-    super(`HTTP ${status}`);
-    this.status = status;
+async function call(path, body, retry = true) {
+  const token = await idToken();
+  const text = body && JSON.stringify(body);
+  try {
+    return await send(`${HOSTS.store}/v1/${ROOT}${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${token}`, ...(body && { 'Content-Type': 'application/json' }) },
+      body: text,
+      // Darf nach dem Schließen der Seite fertig werden (Browser erlauben 64 KB).
+      keepalive: !!text && text.length < 60000,
+    });
+  } catch (err) {
+    if (err.status !== 401 || !retry) throw err;
+    await idToken({ fresh: true });
+    return call(path, body, false);
   }
 }
 
-async function call(path, body) {
-  const text = body && JSON.stringify(body);
-  const res = await fetch(`${API}/v1/${ROOT}${path}`, {
-    method: body ? 'POST' : 'GET',
-    // text/plain erspart die CORS-Voranfrage, so macht es auch das Firebase-SDK.
-    headers: body ? { 'Content-Type': 'text/plain' } : undefined,
-    body: text,
-    cache: 'no-store',
-    // Darf nach dem Schließen der Seite fertig werden (Browser erlauben 64 KB).
-    keepalive: !!text && text.length < 60000,
-    signal: AbortSignal.timeout?.(12000),
-  });
-  if (!res.ok) throw new OnlineError(res.status);
-  return res.json();
-}
-
-const plain = (doc) =>
-  Object.fromEntries(
-    Object.entries(doc.fields || {}).map(([k, v]) => [k, v.stringValue ?? Number(v.integerValue ?? 0)])
-  );
-const typed = (data) =>
-  Object.fromEntries(
-    Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? { stringValue: v } : { integerValue: String(v) }])
-  );
+const fromValue = (v) =>
+  v.stringValue ?? (v.arrayValue ? (v.arrayValue.values || []).map(fromValue) : Number(v.integerValue ?? 0));
+const toValue = (v) => {
+  if (typeof v === 'string') return { stringValue: v };
+  return Array.isArray(v) ? { arrayValue: { values: v.map(toValue) } } : { integerValue: String(v) };
+};
+const mapValues = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v)]));
+const plain = (doc) => mapValues(doc.fields, fromValue);
 
 async function getDoc(path) {
   try {
@@ -74,20 +64,25 @@ async function getDoc(path) {
   }
 }
 
-/** condition: { exists: false } oder { updateTime }. Gibt null bei Konflikt zurück. */
-async function putDoc(path, data, condition) {
-  const write = { update: { name: `${ROOT}/${path}`, fields: typed(data) } };
-  if (condition) write.currentDocument = condition;
+/** only: nur diese Felder ändern. condition: { exists } oder { updateTime }. */
+const putting = (path, data, { only, condition } = {}) => ({
+  update: { name: `${ROOT}/${path}`, fields: mapValues(data, toValue) },
+  ...(only && { updateMask: { fieldPaths: Object.keys(data) } }),
+  ...(condition && { currentDocument: condition }),
+});
+const deleting = (path) => ({ delete: `${ROOT}/${path}` });
+const commit = (...writes) => call(':commit', { writes });
+
+/** Schreiben mit Bedingung: gibt die neue Fassung zurück oder null, wenn ein anderer schneller war. */
+async function putIf(path, data, condition) {
   try {
-    const res = await call(':commit', { writes: [write] });
+    const res = await commit(putting(path, data, { condition }));
     return res.writeResults[0].updateTime || res.commitTime;
   } catch (err) {
-    if (condition && [400, 404, 409, 412].includes(err.status)) return null;
+    if ([400, 404, 409, 412].includes(err.status)) return null;
     throw err;
   }
 }
-
-const deleteDoc = (path) => call(':commit', { writes: [{ delete: `${ROOT}/${path}` }] });
 
 // --- Abgleich ---
 
@@ -96,64 +91,62 @@ const listeners = [];
 export const onChange = (fn) => listeners.push(fn);
 const tell = (changed) => listeners.forEach((fn) => fn(changed));
 
-let known = null; // zuletzt gesehene Online-Fassung: { code, data, time }
-let sentEntry = '';
+let known = null; // zuletzt gesehener Spielstand im Konto: { uid, data, time }
+let published = ''; // zuletzt gesehene eigene Zeiten im Konto
 
-function payload() {
-  const { name, round, at } = loadProfile();
-  return JSON.stringify({ ...JSON.parse(exportAll(false)), profile: { name, round, at } });
-}
+const mine = (uid) => loadSession()?.uid === uid;
 
-function absorb(text) {
-  importAll(text);
-  try {
-    mergeProfile(JSON.parse(text).profile);
-  } catch {
-    // Unlesbare Kopie: wird gleich mit dem Stand dieses Geräts ersetzt.
+/** Eigenes Profil holen, beim ersten Mal anlegen. */
+async function syncMe(uid) {
+  const doc = await getDoc(`players/${uid}`);
+  if (!mine(uid)) return;
+  if (doc) {
+    published = doc.data.results;
+    saveMe({ name: doc.data.name, code: doc.data.code });
+    return;
   }
+  const name = cleanName(loadMe().name);
+  const code = newCode();
+  const text = JSON.stringify(results());
+  await commit(
+    putting(`codes/${code}`, { uid, name }, { condition: { exists: false } }),
+    putting(`players/${uid}`, { name, code, results: text, updated: Date.now() }, { condition: { exists: false } })
+  );
+  published = text;
+  if (mine(uid)) saveMe({ name, code });
 }
 
 async function exchange(pull) {
-  const { code } = loadProfile();
-  if (!code) return false;
-  const before = payload();
-  if (known?.code !== code) known = null;
+  const { uid } = loadSession();
+  const before = exportAll(false);
+  if (known?.uid !== uid) known = null;
+  if (pull || !loadMe().code) await syncMe(uid);
   for (let attempt = 0; attempt < 5; attempt++) {
     if (pull || !known) {
-      const doc = await getDoc(`saves/${code}`);
-      if (loadProfile().code !== code) return false; // inzwischen getrennt
-      known = { code, data: doc?.data.data ?? null, time: doc?.time ?? null };
-      if (known.data) absorb(known.data);
+      const doc = await getDoc(`saves/${uid}`);
+      if (!mine(uid)) return false; // inzwischen abgemeldet
+      known = { uid, data: doc?.data.data ?? null, time: doc?.time ?? null };
+      if (known.data) importAll(known.data);
     }
-    const mine = payload();
-    if (mine === known.data) break;
-    const time = await putDoc(
-      `saves/${code}`,
-      { data: mine, updated: Date.now() },
+    const data = exportAll(false);
+    if (data === known.data) break;
+    const time = await putIf(
+      `saves/${uid}`,
+      { data, updated: Date.now() },
       known.time ? { updateTime: known.time } : { exists: false }
     );
     if (time) {
-      known = { code, data: mine, time };
+      known = { uid, data, time };
       break;
     }
     pull = true; // Ein anderes Gerät war schneller: holen, zusammenführen, nochmal.
   }
-  await publish();
-  return payload() !== before;
-}
-
-/** Eigene Tageszeiten in die Runde schreiben, falls sich etwas geändert hat. */
-async function publish() {
-  const { code, name, round } = loadProfile();
-  if (!code || !round) return;
-  const entry = JSON.stringify([round, name, dailyResults()]);
-  if (entry === sentEntry) return;
-  await putDoc(`rounds/${round}/players/${await playerId(code)}`, {
-    name,
-    days: JSON.stringify(dailyResults()),
-    updated: Date.now(),
-  });
-  sentEntry = entry;
+  const text = JSON.stringify(results());
+  if (text !== published && mine(uid)) {
+    await commit(putting(`players/${uid}`, { results: text, updated: Date.now() }, { only: true, condition: { exists: true } }));
+    published = text;
+  }
+  return exportAll(false) !== before;
 }
 
 let running = null;
@@ -161,7 +154,7 @@ let queued = null;
 
 /** Läuft nie doppelt; Anfragen währenddessen lösen genau einen weiteren Lauf aus. */
 export function sync({ pull = true } = {}) {
-  if (!available || !loadProfile().code) return Promise.resolve();
+  if (!signedIn()) return Promise.resolve();
   if (running) {
     queued = { pull: pull || !!queued?.pull };
     return running;
@@ -173,7 +166,7 @@ export function sync({ pull = true } = {}) {
       status.state = 'ok';
       status.at = Date.now();
     } catch (err) {
-      status.state = [401, 403].includes(err.status) ? 'denied' : 'offline';
+      status.state = !signedIn() ? 'expired' : [401, 403].includes(err.status) ? 'denied' : 'offline';
     }
     running = null;
     tell(changed);
@@ -189,7 +182,7 @@ export function sync({ pull = true } = {}) {
 let timer = 0;
 /** Nach einem Zug kurz warten, damit nicht jedes Tippen einzeln hochgeht. */
 export function syncSoon(delay = 4000) {
-  if (!available || !loadProfile().code) return;
+  if (!signedIn()) return;
   clearTimeout(timer);
   timer = setTimeout(() => sync({ pull: false }), delay);
 }
@@ -199,97 +192,151 @@ export function flush() {
   return sync({ pull: false });
 }
 
-// --- Profil ---
+// --- Konto ---
 
-export async function createProfile(name) {
-  saveProfile({ code: newCode(PROFILE_LENGTH), name, round: '' });
+/** Nach dem Anmelden. Der Name gilt nur, wenn das Konto noch keinen hat. */
+export async function enter(name) {
+  if (!loadMe().code) saveMe({ name: cleanName(name), code: '' });
   await sync();
-  if (status.state !== 'ok') {
-    saveProfile({ code: '', name, round: '' });
-    throw new Error(status.state);
-  }
+  await refreshFriends().catch(() => {});
 }
 
-/** true, wenn der Code existiert und dieses Gerät jetzt verbunden ist. */
-export async function connectProfile(text) {
-  const code = cleanCode(text);
-  if (code.length !== PROFILE_LENGTH || !(await getDoc(`saves/${code}`))) return false;
-  saveProfile({ code, name: '', round: '' }, 0);
-  await sync();
+function forget() {
+  clearTimeout(timer);
+  known = null;
+  published = '';
+  status.state = 'idle';
+  status.at = 0;
+}
+
+/** Erst alles ins Konto, dann das Gerät leeren. false, wenn das gerade nicht geht. */
+export async function signOut() {
+  await flush();
+  if (signedIn() && status.state !== 'ok') return false;
+  forget();
+  clearAll();
   return true;
 }
 
-export function disconnect() {
-  known = null;
-  sentEntry = '';
+/** Gibt false zurück, wenn man sich dafür erst frisch anmelden muss. */
+export async function deleteEverything() {
+  if (!(await justSignedIn())) return false;
   clearTimeout(timer);
-  saveProfile({ code: '', name: '', round: '' });
-  saveRound(null);
+  await running;
+  const { uid } = loadSession();
+  const code = loadMe().code;
+  const friendships = await friendDocs(uid);
+  await commit(
+    ...friendships.map((f) => deleting(`friends/${f.id}`)),
+    deleting(`saves/${uid}`),
+    deleting(`players/${uid}`),
+    ...(code ? [deleting(`codes/${code}`)] : [])
+  );
+  await deleteAccount();
+  forget();
+  saveSession(null);
+  saveMe(null);
+  saveFriends(null);
+  return true;
 }
 
-export async function deleteOnline() {
-  const { code, round } = loadProfile();
-  if (round) await deleteDoc(`rounds/${round}/players/${await playerId(code)}`);
-  await deleteDoc(`saves/${code}`);
-  disconnect();
+export async function rename(text) {
+  const { uid } = loadSession();
+  const { code } = loadMe();
+  const name = cleanName(text);
+  await commit(
+    putting(`players/${uid}`, { name }, { only: true, condition: { exists: true } }),
+    putting(`codes/${code}`, { name }, { only: true, condition: { exists: true } })
+  );
+  saveMe({ name, code });
 }
 
-// --- Runde ---
+// --- Freunde ---
 
-function parsePlayer(doc) {
-  const { name, days } = plain(doc);
-  const out = { id: doc.name.split('/').pop(), name: String(name).slice(0, 20), days: {} };
-  try {
-    for (const [day, value] of Object.entries(JSON.parse(days))) {
-      if (/^\d{4}-\d\d-\d\d$/.test(day) && Array.isArray(value)) {
-        out.days[day] = value.slice(0, 2).map((n) => Math.max(0, Math.trunc(Number(n)) || 0));
-      }
-    }
-  } catch {
-    // Beschädigter Eintrag: Name ohne Zeiten zeigen
-  }
-  return out;
+async function friendDocs(uid) {
+  const rows = await call(':runQuery', {
+    structuredQuery: {
+      from: [{ collectionId: 'friends' }],
+      where: { fieldFilter: { field: { fieldPath: 'members' }, op: 'ARRAY_CONTAINS', value: { stringValue: uid } } },
+      limit: 200,
+    },
+  });
+  return rows
+    .filter((row) => row.document)
+    .map(({ document: doc }) => {
+      const { members, from, fromName, toName, state } = plain(doc);
+      const other = members.find((m) => m !== uid);
+      return {
+        id: doc.name.split('/').pop(),
+        uid: other,
+        name: from === uid ? toName : fromName,
+        state: state === 'accepted' ? 'friend' : from === uid ? 'sent' : 'received',
+      };
+    });
 }
 
-const fetchPlayers = async (round) =>
-  ((await call(`/rounds/${round}/players?pageSize=30`)).documents || []).map(parsePlayer);
-
-export async function refreshRound() {
-  const { code, round } = loadProfile();
-  if (!available || !round) return false;
-  const me = await playerId(code);
-  const players = (await fetchPlayers(round)).map((p) => ({ ...p, me: p.id === me }));
-  if (loadProfile().round !== round) return false;
-  const changed = JSON.stringify(players) !== JSON.stringify(readRound());
-  saveRound(players);
+/** Holt Freunde, Anfragen und Zeiten. true, wenn sich etwas geändert hat. */
+export async function refreshFriends() {
+  if (!signedIn()) return false;
+  const { uid } = loadSession();
+  const list = await friendDocs(uid);
+  await Promise.all(
+    list
+      .filter((f) => f.state === 'friend')
+      .map(async (f) => {
+        const doc = await getDoc(`players/${f.uid}`).catch((err) => {
+          if (err.status === 403) return null; // gerade beendet
+          throw err;
+        });
+        if (doc) f.name = doc.data.name;
+        f.results = cleanResults(doc?.data.results);
+      })
+  );
+  if (!mine(uid)) return false;
+  list.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const changed = JSON.stringify(list) !== JSON.stringify(loadFriends());
+  saveFriends(list);
+  if (changed) tell(false);
   return changed;
 }
 
-async function enterRound(round) {
-  saveProfile({ ...loadProfile(), round });
-  await sync();
-  await refreshRound();
+/** Ergebnis: 'missing' | 'self' | 'friend' | 'sent' | 'accepted' */
+export async function addFriend(text) {
+  const code = cleanCode(text);
+  const { uid } = loadSession();
+  const found = code.length === CODE_LENGTH && (await getDoc(`codes/${code}`))?.data;
+  if (!found) return 'missing';
+  if (found.uid === uid) return 'self';
+  const members = [uid, found.uid].sort();
+  const request = { members, from: uid, fromName: loadMe().name, toName: found.name, state: 'pending' };
+  let answer = 'sent';
+  let created = null;
+  try {
+    created = await putIf(`friends/${members.join('_')}`, request, { exists: false });
+  } catch (err) {
+    if (err.status !== 403) throw err; // gibt es schon
+  }
+  if (!created) {
+    const existing = (await friendDocs(uid)).find((f) => f.uid === found.uid);
+    if (existing?.state === 'received') {
+      await acceptFriend(existing.id);
+      return 'accepted';
+    }
+    answer = existing?.state || 'missing';
+  }
+  await refreshFriends();
+  return answer;
 }
 
-export const createRound = () => enterRound(newCode(ROUND_LENGTH));
-
-export async function joinRound(text) {
-  const round = cleanCode(text);
-  if (round.length !== ROUND_LENGTH || !(await fetchPlayers(round)).length) return false;
-  await enterRound(round);
-  return true;
+export async function acceptFriend(id) {
+  await commit(putting(`friends/${id}`, { state: 'accepted' }, { only: true, condition: { exists: true } }));
+  await refreshFriends();
 }
 
-export async function leaveRound() {
-  const { code, round } = loadProfile();
-  await deleteDoc(`rounds/${round}/players/${await playerId(code)}`);
-  sentEntry = '';
-  saveProfile({ ...loadProfile(), round: '' });
-  saveRound(null);
-  await sync();
+/** Ablehnen, Anfrage zurückziehen oder Freundschaft beenden. */
+export async function removeFriend(id) {
+  await commit(deleting(`friends/${id}`));
+  await refreshFriends();
 }
 
-export async function rename(name) {
-  saveProfile({ ...loadProfile(), name });
-  await sync();
-}
+export { available, signedIn };

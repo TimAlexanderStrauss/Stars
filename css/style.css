@@ -151,6 +151,19 @@ button:disabled {
   gap: 0.15rem;
   min-height: 3.75rem;
 }
+.bar .round {
+  position: relative;
+}
+.dot {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.4rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--sky);
+  border-radius: 50%;
+  background: var(--alarm);
+}
 .bar .round:last-child {
   margin-right: -0.5rem;
 }
@@ -367,19 +380,19 @@ footer {
   color: var(--ink-soft);
 }
 
-/* Zeiten der Runde, ausgerichtet an den Tagen darüber */
-.round-table {
+/* Zeiten von Freunden, ausgerichtet an den Tagen darüber */
+.week-table {
   width: 100%;
   margin-top: 0.7rem;
   border-collapse: collapse;
   table-layout: fixed;
 }
-.round-table th {
+.week-table th {
   padding: 0.35rem 0 0;
   text-align: left;
   font-weight: 600;
 }
-.round-table td {
+.week-table td {
   padding: 0 0 0.35rem;
   text-align: center;
   vertical-align: top;
@@ -387,15 +400,22 @@ footer {
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
-.round-table tr + tr th {
+.week-table tr + tr th {
   border-top: 1px solid var(--hair);
 }
-.round-table b {
+.week-table b {
   color: var(--ink);
   text-decoration: underline 3px var(--star);
   text-underline-offset: 0.25em;
 }
-.round-table small {
+.week-table button {
+  padding: 0.15rem 0;
+  font-weight: 600;
+  text-decoration: underline 2px var(--hair);
+  text-underline-offset: 0.2em;
+}
+.week-table small,
+.compare-table td small {
   display: block;
   font-size: 0.75rem;
   font-weight: 400;
@@ -839,9 +859,6 @@ kbd {
 .plain {
   flex: none;
 }
-[data-act='round'] {
-  margin-top: 0.7rem;
-}
 .plain {
   padding: 0.45rem 0.9rem;
   border: 2px solid var(--ink);
@@ -872,6 +889,132 @@ kbd {
 }
 .problem {
   color: var(--alarm);
+}
+dialog [role='status']:not(.fine) {
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.7rem;
+  background: var(--tint);
+}
+.google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  width: 100%;
+  margin-top: 1rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid #747775;
+  border-radius: 0.7rem;
+  background: #fff;
+  color: #1f1f1f;
+  font-weight: 600;
+}
+.or {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  color: var(--ink-soft);
+}
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--hair);
+}
+dialog .login {
+  margin-top: 0;
+}
+.wide {
+  width: 100%;
+  margin-top: 1rem;
+}
+.link {
+  padding: 0.6rem 0;
+  font-weight: 600;
+  text-decoration: underline 2px var(--hair);
+  text-underline-offset: 0.2em;
+}
+dialog .friends {
+  padding: 0;
+  list-style: none;
+}
+.friends li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+  margin: 0;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--hair);
+}
+.friends small,
+.code output,
+summary small {
+  display: block;
+}
+.friends small,
+summary small {
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.friend {
+  flex: 1;
+  padding: 0;
+  text-align: left;
+}
+.row-buttons {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.ranking {
+  margin: 0.5rem 0 0;
+  padding-left: 1.35rem;
+}
+.ranking li::marker {
+  font-weight: 600;
+}
+details {
+  margin-top: 0.9rem;
+  border-top: 1px solid var(--hair);
+}
+summary {
+  padding: 0.7rem 0 0.4rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+summary small {
+  margin-left: 1rem;
+}
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.compare-table th,
+.compare-table td {
+  padding: 0.3rem 0;
+  text-align: right;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.compare-table th {
+  font-weight: 600;
+}
+.compare-table tbody th {
+  text-align: left;
+}
+.compare-table tbody th a {
+  text-decoration: underline 2px var(--hair);
+  text-underline-offset: 0.2em;
+}
+.compare-table b {
+  text-decoration: underline 3px var(--star);
+  text-underline-offset: 0.25em;
 }
 
 .toggle {

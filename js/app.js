@@ -7,11 +7,12 @@ import {
   FIRST_DAY, LEVEL_NAMES, daily, dailyLevel, fromKey, numbered, toKey, totalNumbers, weekOf,
 } from './library.js';
 import {
-  clearAll, exportAll, importAll, isOpen, lastOpen, loadGame, loadProfile, loadProgress, readRound, saveGame,
-  saveProgress, saveSettings, settings,
+  clearAll, exportAll, importAll, isOpen, lastOpen, loadFriends, loadGame, loadProgress, loadSession, results,
+  saveGame, saveInvite, saveProgress, saveSettings, settings,
 } from './store.js';
 import * as online from './online.js';
-import { renderProfile, setupProfile } from './profile.js';
+import { googleAnswer } from './auth.js';
+import { escape, renderProfile, setupProfile } from './profile.js';
 
 const view = document.getElementById('view');
 const LEVEL_TEXT = {
@@ -108,37 +109,106 @@ const isApple =
 const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 const installTip = () =>
-  isApple && !isInstalled() && settings.installTip
+  isApple && !isInstalled() && settings.installTip && !online.signedIn()
     ? `<aside class="note">
         <p><b>Damit dein Fortschritt bleibt:</b> Tippe im Browser auf Teilen und dann auf „Zum Home-Bildschirm“. Fang am besten gleich dort an, denn die App führt einen eigenen Spielstand.</p>
         <button data-hide-tip>Verstanden</button>
       </aside>`
     : '';
 
-const escape = (text) => text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+// ---------------------------------------------------------------------------
+// Vergleich mit Freunden
+// ---------------------------------------------------------------------------
 
-/** Zeiten der Freunde, Spalte für Spalte unter den Tagen der Woche. */
-function roundTable(week) {
-  const players = online.available && loadProfile().round ? readRound() : null;
-  if (!players?.length) return '';
-  const keys = week.map(toKey);
-  const score = ([seconds, hints]) => seconds + hints * 1e6; // ohne Tipps schlägt mit Tipps
-  const best = keys.map((k) => Math.min(...players.map((p) => (p.days[k] ? score(p.days[k]) : Infinity))));
-  const rows = [...players]
-    .sort((a, b) => b.me - a.me || a.name.localeCompare(b.name))
-    .map((p) => {
-      const cells = keys.map((k, i) => {
-        const t = p.days[k];
-        if (!t) return '<td><span aria-label="offen">–</span></td>';
-        const first = players.length > 1 && score(t) === best[i];
-        const hints = t[1] ? `<small>${t[1]} ${t[1] === 1 ? 'Tipp' : 'Tipps'}</small>` : '';
-        const time = first ? `<b>${formatTime(t[0])}</b><span class="sr">, am besten</span>` : formatTime(t[0]);
-        return `<td>${time}${hints}</td>`;
-      });
-      return `<tr><th scope="rowgroup" colspan="7">${escape(p.name)}${p.me ? ' (du)' : ''}</th></tr><tr>${cells.join('')}</tr>`;
-    });
-  return `<table class="round-table"><caption class="sr">Zeiten eurer Runde von Montag bis Sonntag</caption><tbody>${rows.join('')}</tbody></table>`;
+const friends = () => (online.signedIn() ? loadFriends().filter((f) => f.state === 'friend') : []);
+const score = ([seconds, hints]) => seconds + hints * 1e6; // ohne Tipps schlägt mit Tipps
+const tips = (n) => `${n} ${n === 1 ? 'Tipp' : 'Tipps'}`;
+
+/** Eine Zelle mit Zeit und Tipps; best hebt die bessere hervor. */
+function timeCell(result, best) {
+  if (!result) return '<td><span aria-label="nicht gelöst">–</span></td>';
+  const time = formatTime(result[0]);
+  return `<td>${best ? `<b>${time}</b><span class="sr">, am besten</span>` : time}${result[1] ? `<small>${tips(result[1])}</small>` : ''}</td>`;
 }
+
+/** Zeiten der Woche, Spalte für Spalte unter den Tagen. */
+function weekTable(week) {
+  const others = friends();
+  if (!others.length) return '';
+  const keys = week.map((d) => `tag-${toKey(d)}`);
+  const players = [{ name: 'Du', results: results() }, ...others];
+  const best = keys.map((k) => Math.min(...players.map((p) => (p.results?.[k] ? score(p.results[k]) : Infinity))));
+  const rows = players.map((p) => {
+    const cells = keys.map((k, i) => timeCell(p.results?.[k], p.results?.[k] && score(p.results[k]) === best[i]));
+    const name = p.uid ? `<button data-compare="${p.uid}">${escape(p.name)}</button>` : p.name;
+    return `<tr><th scope="rowgroup" colspan="7">${name}</th></tr><tr>${cells.join('')}</tr>`;
+  });
+  return `<table class="week-table"><caption class="sr">Zeiten von dir und deinen Freunden, Montag bis Sonntag</caption><tbody>${rows.join('')}</tbody></table>`;
+}
+
+/** Wie haben Freunde dieses eine Rätsel gelöst? */
+function rivals(id) {
+  return friends()
+    .filter((f) => f.results?.[id])
+    .map((f) => ({ name: escape(f.name), result: f.results[id] }))
+    .sort((a, b) => score(a.result) - score(b.result));
+}
+const inWords = ([seconds, hints]) => `${formatTime(seconds)}${hints ? ` mit ${tips(hints)}` : ''}`;
+
+function rivalList(id) {
+  const mine = results()[id];
+  const list = rivals(id);
+  if (!mine || !list.length) return '';
+  const all = [{ name: 'Du', result: mine }, ...list].sort((a, b) => score(a.result) - score(b.result));
+  return `<ol class="ranking">${all.map((p) => `<li><b>${p.name}</b> ${inWords(p.result)}</li>`).join('')}</ol>`;
+}
+
+const compareBox = document.getElementById('compare');
+
+function renderCompare(uid) {
+  const friend = friends().find((f) => f.uid === uid);
+  if (!friend) return false;
+  const mine = results();
+  const theirs = friend.results || {};
+  const name = escape(friend.name);
+  const both = Object.keys(mine).filter((id) => theirs[id]);
+  const wins = both.filter((id) => score(mine[id]) < score(theirs[id])).length;
+  const losses = both.filter((id) => score(mine[id]) > score(theirs[id])).length;
+  const number = (id) => Number(id.split('-')[1]);
+  const kinds = [['tag', 'Tagesrätsel'], ...Object.entries(LEVEL_NAMES)];
+  const ids = [...new Set([...Object.keys(mine), ...Object.keys(theirs)])];
+  const parts = kinds.map(([kind, title]) => {
+    const own = ids.filter((id) => id.startsWith(`${kind}-`));
+    if (!own.length) return '';
+    own.sort((a, b) => (kind === 'tag' ? (a < b ? 1 : -1) : number(b) - number(a)));
+    const rows = own.map((id) => {
+      const label = kind === 'tag' ? dateText(fromKey(id.slice(4)), { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }) : `Nr. ${number(id)}`;
+      const [a, b] = [mine[id], theirs[id]];
+      return `<tr><th scope="row"><a href="#/${id.replace('-', '/')}">${label}</a></th>${timeCell(a, a && b && score(a) < score(b))}${timeCell(b, a && b && score(b) < score(a))}</tr>`;
+    });
+    return `<details ${kind === 'tag' ? 'open' : ''}><summary>${title}<small>du ${own.filter((id) => mine[id]).length}, ${name} ${own.filter((id) => theirs[id]).length}</small></summary>
+      <table class="compare-table"><thead><tr><td></td><th scope="col">Du</th><th scope="col">${name}</th></tr></thead><tbody>${rows.join('')}</tbody></table></details>`;
+  });
+  compareBox.innerHTML = `
+    <h2 id="compare-title">Du und ${name}</h2>
+    <p>${
+      both.length
+        ? `${both.length === 1 ? 'Ein Rätsel habt' : `${both.length} Rätsel habt`} ihr beide gelöst. Du warst ${wins}‑mal besser, ${name} ${losses}‑mal.`
+        : 'Ihr habt noch kein gemeinsames Rätsel gelöst.'
+    } Es zählt der erste Versuch, ohne Tipps schlägt mit Tipps.</p>
+    ${parts.join('') || '<p class="fine">Hier stehen eure Zeiten, sobald einer von euch ein Rätsel löst.</p>'}
+    <form method="dialog"><button class="primary">Fertig</button></form>`;
+  return true;
+}
+
+function openCompare(uid) {
+  if (!renderCompare(uid)) return;
+  if (profileBox.open) profileBox.close();
+  compareBox.showModal();
+  compareBox.scrollTop = 0;
+}
+
+compareBox.addEventListener('click', (e) => e.target.closest('a') && compareBox.close());
 
 let homeHtml = '';
 
@@ -148,10 +218,13 @@ function showHome(force = true) {
   const isThisWeek = week.some((d) => toKey(d) === toKey(new Date()));
   const hasPrevious = week[0] > FIRST_DAY;
   const span = `${dateText(week[0], { day: 'numeric', month: 'long' })} bis ${dateText(week[6], { day: 'numeric', month: 'long' })}`;
+  const waiting = online.signedIn() ? loadFriends().filter((f) => f.state === 'received').length : 0;
+  const expired = online.available && loadSession() && !online.signedIn();
+  const accountLabel = `Konto und Freunde${waiting ? `, ${waiting} neue ${waiting === 1 ? 'Anfrage' : 'Anfragen'}` : ''}`;
   const html = `
     <header class="bar">
       <h1 class="logo">${icon('star')}Stars</h1>
-      ${online.available ? `<button class="round" data-open="profile" aria-label="Profil und Freunde">${icon('user')}</button>` : ''}
+      ${online.available ? `<button class="round" data-open="profile" aria-label="${accountLabel}">${icon('user')}${waiting || expired ? '<i class="dot"></i>' : ''}</button>` : ''}
       <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
       <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
     </header>
@@ -164,7 +237,7 @@ function showHome(force = true) {
         <button class="round small" data-week="7" aria-label="Woche danach" ${isThisWeek ? 'disabled' : ''}>${icon('next')}</button>
       </div>
       <div class="week">${week.map(dayTile).join('')}</div>
-      ${roundTable(week)}
+      ${weekTable(week)}
     </section>
     <section aria-labelledby="free-title">
       <h2 id="free-title">Freies Spiel</h2>
@@ -182,6 +255,11 @@ view.addEventListener('click', (e) => {
     settings.installTip = false;
     saveSettings();
     showHome();
+    return;
+  }
+  const friend = e.target.closest('[data-compare]');
+  if (friend) {
+    openCompare(friend.dataset.compare);
     return;
   }
   const week = e.target.closest('[data-week]');
@@ -283,7 +361,7 @@ class Game {
     view.innerHTML = `
       <header class="bar">
         <a class="round" href="#/" aria-label="Zur Übersicht">${icon('back')}</a>
-        <h1 class="title">${title}${this.date ? `<small>${LEVEL_NAMES[this.level]}</small>` : ''}</h1>
+        <h1 class="title">${this.date ? dateText(this.date, { weekday: 'short', day: 'numeric', month: 'long' }) : title}${this.date ? `<small>${LEVEL_NAMES[this.level]}</small>` : ''}</h1>
         <span class="clock" role="timer" aria-label="Spielzeit"></span>
         <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
         <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
@@ -330,6 +408,13 @@ class Game {
     this.showTime();
     this.draw();
     if (this.done) this.showWin(false);
+    else if (!this.touched()) this.sayRivals();
+  }
+
+  /** Vor dem ersten Zug: Was gibt es zu schlagen? */
+  sayRivals() {
+    const list = rivals(this.id);
+    if (list.length) this.say(list.map((p) => `<b>${p.name}</b>: ${inWords(p.result)}`).join('<br>'));
   }
 
   setTool(tool) {
@@ -540,17 +625,19 @@ class Game {
       saveProgress(this.level, p);
     }
     online.syncSoon(0);
+    updateFriends();
     this.showWin(true);
   }
 
   showWin(animate) {
     this.board.showFigure(this.solution, animate);
     view.classList.add('finished');
-    const hints = this.hints ? ` mit ${this.hints} ${this.hints === 1 ? 'Tipp' : 'Tipps'}` : '';
+    const hints = this.hints ? ` mit ${tips(this.hints)}` : '';
     const next = this.date ? '#/' : `#/${this.level}/${nextNumber(this.level, this.number)}`;
     this.message.className = 'message open win';
     this.message.innerHTML = `
       <p><strong>Gelöst in ${formatTime(this.seconds)}</strong>${hints}</p>
+      <div data-rivals>${rivalList(this.id)}</div>
       <div class="message-actions">
         <a class="primary" href="${next}">${this.date ? 'Zur Übersicht' : 'Nächstes Rätsel'}</a>
         <button data-again>Nochmal spielen</button>
@@ -577,7 +664,23 @@ let game = null;
 function route() {
   game?.destroy();
   game = null;
+  const answer = online.available && googleAnswer();
+  if (answer) {
+    history.replaceState(null, '', `${location.pathname}#/`); // der Ausweis bleibt nicht im Verlauf stehen
+    showHome();
+    finishGoogle(answer);
+    return;
+  }
   const [, kind, value] = location.hash.split('/');
+  if (kind === 'freund' && online.available) {
+    const code = online.cleanCode(value || '');
+    if (code.length === 8) saveInvite(code);
+    history.replaceState(null, '', `${location.pathname}#/`);
+    showHome();
+    renderProfile(profileBox, { force: true });
+    if (!profileBox.open) profileBox.showModal();
+    return;
+  }
   if (kind === 'tag') {
     const date = fromKey(value || '');
     if (date && toKey(date) <= toKey(new Date()) && date >= FIRST_DAY) {
@@ -605,22 +708,24 @@ function route() {
 let lastPull = 0;
 
 function refreshOnline(maxAge = 20000) {
-  if (!online.available || !loadProfile().code || Date.now() - lastPull < maxAge) return;
+  if (!online.signedIn() || Date.now() - lastPull < maxAge) return;
   lastPull = Date.now();
-  online.sync().then(updateRound);
+  online.sync().then(updateFriends);
 }
 
-function updateRound() {
-  online.refreshRound().then((changed) => changed && !game && showHome(false)).catch(() => {});
+function updateFriends() {
+  online.refreshFriends().catch(() => {}); // dann bleiben die zuletzt geladenen Zeiten stehen
 }
 
 online.onChange((changed) => {
   if (profileBox.open) renderProfile(profileBox);
-  if (!changed) return;
   if (!game) {
     showHome(false);
     return;
   }
+  const ranking = game.done && view.querySelector('[data-rivals]');
+  if (ranking) ranking.innerHTML = rivalList(game.id);
+  if (!changed) return;
   // Wurde das offene Rätsel woanders weitergespielt, dort anknüpfen.
   const stored = loadGame(game.id);
   if (stored && (stored.at || 0) > game.at && game.before === undefined) {
@@ -655,6 +760,7 @@ document.addEventListener('visibilitychange', () => {
     online.flush();
   } else {
     refreshOnline(0);
+    if (!game) showHome(false);
   }
 });
 window.addEventListener('pagehide', saveNow);
@@ -706,7 +812,7 @@ function renderSettings() {
         .map(([v, t]) => `<option value="${v}" ${settings.theme === v ? 'selected' : ''}>${t}</option>`)
         .join('')}</select></label>
     <h3>Spielstand</h3>
-    <p class="fine">Dein Fortschritt liegt auf diesem Gerät. Zum Übertragen von Hand hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt. Hast du dasselbe Rätsel auf beiden angefangen, gilt der neuere Stand.</p>
+    <p class="fine">${online.signedIn() ? 'Dein Fortschritt liegt auf diesem Gerät und in deinem Konto.' : 'Dein Fortschritt liegt auf diesem Gerät.'} Zum Übertragen von Hand hier sichern und auf dem anderen Gerät laden. Beide Stände werden dabei zusammengeführt. Hast du dasselbe Rätsel auf beiden angefangen, gilt der neuere Stand.</p>
     <div class="backup">
       <button data-export>Sichern</button>
       <button data-import>Laden</button>
@@ -779,15 +885,12 @@ settingsBox.addEventListener('click', (e) => {
   if (!b) return;
   if (!b.dataset.sure) {
     b.dataset.sure = '1';
-    b.textContent = loadProfile().code
-      ? 'Wirklich löschen und Gerät vom Profil trennen?'
-      : 'Wirklich alles löschen?';
+    b.textContent = loadSession() ? 'Wirklich löschen und abmelden?' : 'Wirklich alles löschen?';
     return;
   }
   clearInterval(game?.timer);
   game = null;
-  online.disconnect(); // sonst käme beim nächsten Abgleich alles zurück
-  clearAll();
+  clearAll(); // meldet auch ab, sonst käme beim nächsten Abgleich alles zurück
   settingsBox.close();
   if (location.hash === '#/' || !location.hash) showHome();
   else location.hash = '#/';
@@ -797,8 +900,13 @@ document.addEventListener('click', (e) => {
   const open = e.target.closest('[data-open]');
   if (open) {
     if (open.dataset.open === 'settings') renderSettings();
-    if (open.dataset.open === 'profile') renderProfile(profileBox);
-    document.getElementById(open.dataset.open).showModal();
+    if (open.dataset.open === 'profile') {
+      renderProfile(profileBox, { force: true });
+      refreshOnline(5000);
+    }
+    const box = document.getElementById(open.dataset.open);
+    box.showModal();
+    box.scrollTop = 0;
   }
   // Klick neben den Dialog schließt ihn
   if (e.target.matches('dialog[open]')) {
@@ -808,8 +916,9 @@ document.addEventListener('click', (e) => {
 });
 
 applyTheme();
-setupProfile(profileBox, {
+const finishGoogle = setupProfile(profileBox, {
   beforeSync: saveNow,
+  compare: openCompare,
   afterChange() {
     if (!game) showHome(false);
   },

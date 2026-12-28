@@ -1,4 +1,4 @@
-// Spielstände und Einstellungen, alles nur lokal in diesem Browser.
+// Spielstände, Einstellungen und Anmeldung, gespeichert in diesem Browser.
 
 const PREFIX = 'stars.';
 
@@ -35,7 +35,7 @@ export const saveSettings = () => write('settings', settings);
 /**
  * Ein Spielstand kann beides enthalten:
  *   stars         das Rätsel wurde (irgendwann) gelöst
- *   first         Zeit und Tipps der ersten Lösung, zählt für die Runde
+ *   first         Zeit und Tipps der ersten Lösung, zählt im Vergleich mit Freunden
  *   board, undo   ein Zwischenstand, auch beim erneuten Spielen
  *   at            letzter Zug; entscheidet, welches Gerät den neueren Stand hat
  */
@@ -65,31 +65,56 @@ function allGames() {
     .map((key) => [key.slice(start.length), read(key.slice(PREFIX.length), null)]);
 }
 
-const DAYS_KEPT = 400;
+const byName = ([a], [b]) => (a < b ? -1 : 1);
 
-/** { '2026-12-28': [Sekunden, Tipps] } für alle gelösten Tagesrätsel. */
-export function dailyResults() {
+/** Alle gelösten Rätsel: { 'tag-2026-12-28': [Sekunden, Tipps], 'leicht-12': … } */
+export function results() {
   return Object.fromEntries(
     allGames()
-      .filter(([id, game]) => id.startsWith('tag-') && game?.stars)
-      .map(([id, game]) => [id.slice(4), game.first || [game.seconds, game.hints]])
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .slice(-DAYS_KEPT)
+      .filter(([, game]) => game?.stars)
+      .map(([id, game]) => [id, game.first || [game.seconds, game.hints]])
+      .sort(byName)
+      .slice(-8000)
   );
 }
 
-// Profil: Der Code bleibt auf dem Gerät, Name und Runde gleichen sich mit ab.
-export const loadProfile = () => ({ code: '', name: '', round: '', at: 0, ...read('profile', {}) });
-export const saveProfile = ({ code, name, round }, at = Date.now()) => write('profile', { code, name, round, at });
-export function mergeProfile(other) {
-  const mine = loadProfile();
-  if (typeof other?.name !== 'string' || typeof other.round !== 'string' || !(other.at > mine.at)) return;
-  if (other.round && !/^[0-9A-HJKMNP-TV-Z]{10}$/.test(other.round)) return;
-  saveProfile({ code: mine.code, name: other.name.slice(0, 20), round: other.round }, count(other.at));
+/** Zeiten eines Freundes kommen von außen: nur übernehmen, was passt. */
+export function cleanResults(text) {
+  try {
+    return Object.fromEntries(
+      Object.entries(JSON.parse(text))
+        .filter(([id, value]) => GAME_KEY.test(`game.${id}`) && Array.isArray(value))
+        .map(([id, value]) => [id, [count(value[0]), count(value[1])]])
+    );
+  } catch {
+    return {};
+  }
 }
 
-export const readRound = () => read('round', null);
-export const saveRound = (players) => write('round', players);
+// Konto: { uid, email, refresh }. Ohne refresh ist die Anmeldung abgelaufen,
+// der Spielstand auf dem Gerät gehört aber weiter zu diesem Konto.
+export const loadSession = () => read('session', null);
+export const saveSession = (session) => write('session', session);
+
+/** Eigener Name und Freundescode */
+export const loadMe = () => ({ name: '', code: '', ...read('me', {}) });
+export const saveMe = (me) => write('me', me);
+
+/** [{ id, uid, name, state: 'friend' | 'sent' | 'received', results }] */
+export const loadFriends = () => read('friends', null) || [];
+export const saveFriends = (list) => write('friends', list);
+
+// Was wir zu Google mitgeschickt haben; gilt für genau eine Rückkehr.
+export const saveReturn = (value) => write('return', value);
+export function takeReturn() {
+  const value = read('return', null);
+  localStorage.removeItem(`${PREFIX}return`);
+  return value;
+}
+
+/** Freundescode aus einem Einladungslink, bis er benutzt wurde. */
+export const loadInvite = () => read('invite', '');
+export const saveInvite = (code) => write('invite', code);
 
 const isData = (key) => key.startsWith(PREFIX) && key !== `${PREFIX}settings`;
 

@@ -78,16 +78,12 @@ test('zwei Geräte sehen nach dem Abgleich denselben Text', () => {
   const b = store.exportAll(false);
   store.importAll(b);
   assert.equal(store.exportAll(false), b);
-  assert.deepEqual(store.dailyResults(), { '2026-12-28': [9, 2] });
+  assert.deepEqual(store.results(), { 'tag-2026-12-28': [9, 2] });
 });
 
-test('Profil: neuerer Name gewinnt, der Code bleibt, Unsinn wird ignoriert', () => {
-  memory.clear();
-  store.saveProfile({ code: 'A', name: 'Alt', round: '' }, 10);
-  store.mergeProfile({ name: 'Neu', round: 'ABCDE01234', at: 20 });
-  assert.deepEqual(store.loadProfile(), { code: 'A', name: 'Neu', round: 'ABCDE01234', at: 20 });
-  store.mergeProfile({ name: 'X', round: '../saves', at: 30 });
-  store.mergeProfile({ name: 5, round: '', at: 30 });
-  store.mergeProfile(undefined);
-  assert.equal(store.loadProfile().name, 'Neu');
+test('Zeiten von Freunden: Unsinn wird aussortiert', () => {
+  const text = JSON.stringify({ 'leicht-3': [50, 1], 'tag-2026-12-28': [9, 0], '../x': [1, 1], 'mittel-2': 'x', 'schwer-1': ['a', -3] });
+  assert.deepEqual(store.cleanResults(text), { 'leicht-3': [50, 1], 'tag-2026-12-28': [9, 0], 'schwer-1': [0, 0] });
+  assert.deepEqual(store.cleanResults('kaputt'), {});
+  assert.deepEqual(store.cleanResults(undefined), {});
 });

@@ -13,18 +13,26 @@ Am Handy über „Zum Home-Bildschirm“ installieren, dann läuft es wie eine A
 - Tipps, die den nächsten logischen Schritt begründen
 - Zwei Markierfarben, Rückgängig, Zeit, helles und dunkles Design
 - Gelöste Rätsel und Zwischenstände werden bei jedem Zug auf dem Gerät gespeichert
-- Optional: automatischer Abgleich zwischen Geräten und Zeitenvergleich mit Freunden
+- Optional: automatischer Abgleich zwischen Geräten und Zeitenvergleich mit Freunden, wenn man sich anmeldet
 - Spielstand als Datei sichern und auf einem anderen Gerät laden, beide Stände werden zusammengeführt
 
-## Profile und Runden
+## Konto und Freunde
 
-Optional, über eine kostenlose Firestore-Datenbank (Firebase). Es gibt kein Passwort und keine E-Mail: Ein geheimer Code mit 16 Zeichen verbindet die eigenen Geräte, ein zweiter Code mit 10 Zeichen eine Runde von Freunden, die ihre Zeiten bei den Tagesrätseln vergleichen.
+Optional, über Firebase (kostenloser Tarif). Anmelden geht mit Google oder mit E-Mail und Passwort.
 
-- Gespeichert wird immer zuerst auf dem Gerät. Online liegt eine Kopie, beim Abgleich werden beide Stände zusammengeführt.
-- Wer einen Code kennt, hat Zugriff auf genau diesen Eintrag. Auflisten lässt sich nichts, dafür sorgt `firestore.rules`.
-- Online stehen nur Spitzname, Spielstand und Zeiten. Löschen geht im Profil unter „Online-Daten löschen“.
+- Gespeichert wird immer zuerst auf dem Gerät. Im Konto liegt eine Kopie, beim Abgleich werden beide Stände zusammengeführt.
+- Freunde finden sich über einen Code mit 8 Zeichen oder einen Einladungslink. Die Anfrage muss angenommen werden. Danach sehen beide Spitzname und Zeiten des anderen, nicht den Spielstand und nicht die E-Mail.
+- Es zählt der erste Versuch pro Rätsel, ohne Tipps schlägt mit Tipps. Die Zeiten meldet jedes Gerät selbst, sie sind also nicht fälschungssicher.
+- Das Konto lässt sich im Spiel samt allen Online-Daten löschen.
 
-Einrichten: Firebase-Projekt mit Firestore anlegen, den Inhalt von `firestore.rules` unter „Regeln“ veröffentlichen und die Projekt-ID in `js/config.js` eintragen. Ohne ID bleibt der Bereich ausgeblendet.
+Einrichten:
+
+1. Firebase-Projekt mit Firestore anlegen und den Inhalt von `firestore.rules` unter „Regeln“ veröffentlichen.
+2. Unter Authentication die Anbieter „E-Mail/Passwort“ und „Google“ einschalten und die Domain der Seite freigeben.
+3. In der Google Cloud Console beim „Web client“ die Adresse der Seite (mit `/` am Ende) als Weiterleitungs-URI eintragen.
+4. Projekt-ID, Web-API-Schlüssel und Client-ID in `js/config.js` eintragen. Alle drei sind öffentlich, den Zugriff regelt `firestore.rules`. Ohne sie bleibt der Bereich ausgeblendet.
+
+Die Anmeldung läuft über die ganze Seite statt über ein Popup, weil Popups in Apps auf dem iOS-Home-Bildschirm nicht aufgehen.
 
 ## Wie die Schwierigkeit entsteht
 
