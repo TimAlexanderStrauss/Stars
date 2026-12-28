@@ -100,10 +100,15 @@ function resumeRow() {
 }
 
 // iOS löscht Daten von Webseiten nach einiger Zeit, von Home-Bildschirm-Apps nicht.
+// Das betrifft auch Chrome und andere Browser, dort läuft dieselbe Technik.
+const isApple =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
 const installTip = () =>
-  navigator.standalone === false && settings.installTip
+  isApple && !isInstalled() && settings.installTip
     ? `<aside class="note">
-        <p><b>Damit dein Fortschritt bleibt:</b> Tippe in Safari auf Teilen und dann auf „Zum Home-Bildschirm“. Fang am besten gleich dort an, denn die App führt einen eigenen Spielstand.</p>
+        <p><b>Damit dein Fortschritt bleibt:</b> Tippe im Browser auf Teilen und dann auf „Zum Home-Bildschirm“. Fang am besten gleich dort an, denn die App führt einen eigenen Spielstand.</p>
         <button data-hide-tip>Verstanden</button>
       </aside>`
     : '';
