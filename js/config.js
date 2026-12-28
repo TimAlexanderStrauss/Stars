@@ -2,9 +2,9 @@
 // die Online-Funktionen aus, ohne googleClientId fehlt nur der Google-Login.
 // Nichts davon ist geheim: Den Zugriff regelt firestore.rules.
 export const FIREBASE = {
-  projectId: '',
-  apiKey: '',
-  googleClientId: '',
+  projectId: 'stars-a6d99',
+  apiKey: 'AIzaSyB8BKE7z_OpgnVItpqjrF7oPTg8G6qbeFc',
+  googleClientId: '404630263752-7vgltmf69jkfnbd4iuqfged8cjndvf7u.apps.googleusercontent.com',
 };
 
 export const HOSTS = {

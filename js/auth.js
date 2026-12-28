@@ -141,11 +141,17 @@ export async function finishGoogle(answer) {
   }
   const token = answer.get('id_token');
   if (!token || claims(token).nonce !== (await sha256(asked.nonce))) throw new RemoteError(0, 'GOOGLE_FAILED');
-  return accept(
-    await accounts('signInWithIdp', {
-      postBody: new URLSearchParams({ id_token: token, providerId: 'google.com', nonce: asked.nonce }).toString(),
+  const signIn = (extra) =>
+    accounts('signInWithIdp', {
+      postBody: new URLSearchParams({ id_token: token, providerId: 'google.com', ...extra }).toString(),
       requestUri: home(),
       returnSecureToken: true,
-    })
-  );
+    });
+  try {
+    return accept(await signIn({ nonce: asked.nonce }));
+  } catch (err) {
+    // Die Einmalzahl ist oben schon geprüft; stört sich Firebase daran, geht es ohne.
+    if (err.status !== 400) throw err;
+    return accept(await signIn());
+  }
 }
