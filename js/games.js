@@ -12,6 +12,7 @@ export const GAMES = [
   {
     key: 'stern',
     name: 'Sterne',
+    goal: 'Zwei in jeder Reihe, und keiner berührt den anderen',
     Play: star.StarPlay,
     library: star.library,
     mini: (puzzle, saved) => miniConstellation(saved.stars),
@@ -27,6 +28,7 @@ export const GAMES = [
       <ul>
         <li>Einmal tippen setzt ein X, zweimal einen Stern, dreimal leert das Feld.</li>
         <li>Wischen streicht mehrere Felder aus. Von einem X aus wischen löscht sie wieder.</li>
+        <li>Eine Region mit zwei Sternen wird gelb.</li>
         <li>Mit den Farben markierst du Felder, in denen du einen Stern vermutest.</li>
         <li class="keys">Tastatur: Pfeile, Leertaste, <kbd>S</kbd> Stern, <kbd>X</kbd> Kreuz, <kbd>1</kbd> und <kbd>2</kbd> Farben, <kbd>Strg</kbd>+<kbd>Z</kbd> zurück. Rechtsklick setzt direkt einen Stern.</li>
       </ul>
@@ -40,6 +42,7 @@ export const GAMES = [
   {
     key: 'tagnacht',
     name: 'Tag & Nacht',
+    goal: 'Helle und dunkle Flächen, jede genau so groß wie ihre Zahl',
     Play: daynight.DayNightPlay,
     library: daynight.library,
     mini: daynight.mini,
@@ -70,6 +73,7 @@ export const GAMES = [
   {
     key: 'bahn',
     name: 'Umlaufbahn',
+    goal: 'Eine einzige Schleife durch jedes freie Feld',
     Play: orbit.OrbitPlay,
     library: orbit.library,
     mini: orbit.mini,
@@ -98,6 +102,7 @@ export const GAMES = [
   {
     key: 'bild',
     name: 'Fernrohr',
+    goal: 'Zahlen am Rand verraten ein verstecktes Bild',
     Play: picture.PicturePlay,
     library: picture.library,
     mini: picture.mini,
@@ -125,5 +130,8 @@ export const GAMES = [
       </div>`,
   },
 ];
+
+// Auf der Startseite geht es vom Weltraum hinunter zum Horizont.
+export const SKY = ['stern', 'bahn', 'bild', 'tagnacht'].map((key) => GAMES.find((g) => g.key === key));
 
 export const gameOf = (key) => GAMES.find((g) => g.key === key);

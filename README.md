@@ -18,6 +18,8 @@ Am Handy über „Zum Home-Bildschirm“ installieren, dann läuft es wie eine A
 - Je Spiel ein Tagesrätsel, das von Montag (leicht) bis Sonntag (Experte) schwerer wird
 - Dazu freies Spiel mit durchnummerierten Rätseln in vier Stufen
 - Tipps, die den nächsten logischen Schritt begründen
+- „Prüfen“ sagt, ob bis hierhin alles stimmt, und zählt wie ein Tipp
+- Leise Töne zu jedem Zug (abschaltbar), fertige Reihen und Flächen leuchten auf
 - Rückgängig, Zeit, helles und dunkles Design, Bedienung mit Finger, Maus oder Tastatur
 - Gelöste Rätsel und Zwischenstände werden bei jedem Zug auf dem Gerät gespeichert
 - Optional: automatischer Abgleich zwischen Geräten und Zeitenvergleich mit Freunden, wenn man sich anmeldet
@@ -83,5 +85,5 @@ Jedes Spiel besteht aus Regeln und Löser (`js/games/orbit.js`), Oberfläche (`o
 
 Privates Fanprojekt, angeregt durch [Inkwell Games](https://inkwellgames.com). Es gibt keine Verbindung zu Inkwell Games. Die Spielprinzipien sind altbekannte Rätselarten (Star Battle, Nurikabe-Verwandte, Rundwege, Nonogramme), Rätsel, Namen, Grafik und Code sind eigenständig.
 
-- Schrift: Jost (SIL Open Font License, siehe `fonts/OFL.txt`)
+- Schriften: Bagel Fat One und Figtree (SIL Open Font License, siehe `fonts/OFL.txt`)
 - Bildmotive im „Fernrohr“: verkleinert und bearbeitet nach [Noto Emoji](https://github.com/googlefonts/noto-emoji) von Google (Apache License 2.0, siehe `licenses/noto-emoji-APACHE-2.0.txt`)

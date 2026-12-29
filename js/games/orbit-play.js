@@ -73,6 +73,7 @@ export class OrbitPlay {
     { id: 'cross', html: `${icon('cross')}<span>X setzen</span>` },
   ];
   record = 1;
+  feels = { [PATH]: 'track', [NONE]: 'cross', [OPEN]: 'erase' };
 
   constructor(puzzle, host) {
     this.puzzle = puzzle;
@@ -95,7 +96,7 @@ export class OrbitPlay {
       .join('');
     this.board.under.innerHTML = `<path class="tints"/>${GridBoard.lines(n)}<g class="dots">${rocks
       .map((x, i) => (x ? '' : `<circle cx="${middle(n, i)[0]}" cy="${middle(n, i)[1]}" r="7"/>`))
-      .join('')}</g><path class="track"/><path class="track ghost"/><path class="track bad"/>${stones}`;
+      .join('')}</g><path class="track"/><path class="track ghost"/><path class="track bad"/>${stones}<g class="head"><circle r="25"/><ellipse rx="40" ry="10" transform="rotate(-18)"/></g>`;
     this.board.over.innerHTML = `<path class="walls" d="${border(n, walls.flatMap((w, e) => (w ? [e] : [])))}"/><path class="marks-x"/><path class="marks-x faint"/><path class="aim"/>${GridBoard.frame(n)}<g class="figure"></g>`;
   }
 
@@ -227,18 +228,26 @@ export class OrbitPlay {
 
   // --- Tipp ---
 
+  mistakes() {
+    const { loop } = this.puzzle;
+    return this.state.flatMap((s, e) => (this.start[e] === OPEN && ((s === PATH && !loop[e]) || (s === NONE && loop[e])) ? [e] : []));
+  }
+  erase(e) {
+    this.set(e, OPEN);
+  }
+
   hint() {
-    const { n, loop } = this.puzzle;
+    const { n } = this.puzzle;
     const { edges, ends } = this.grid;
-    const wrong = this.state.findIndex((s, e) => this.start[e] === OPEN && ((s === PATH && !loop[e]) || (s === NONE && loop[e])));
-    if (wrong >= 0) {
+    const [wrong] = this.mistakes();
+    if (wrong !== undefined) {
       return {
         text: this.state[wrong] === PATH ? 'Dieses Bahnstück ist falsch.' : 'Dieses X ist falsch, hier führt die Bahn durch.',
         wrong: true,
         action: this.state[wrong] === PATH ? 'Stück löschen' : 'X löschen',
         targets: [wrong],
         area: ends[wrong],
-        apply: () => this.set(wrong, OPEN),
+        apply: () => this.erase(wrong),
       };
     }
     // Felder mit zwei Bahnstücken sind offensichtlich fertig, darum geht es im Tipp nicht.
@@ -310,6 +319,12 @@ export class OrbitPlay {
       return `M${x - 27} ${y}a27 27 0 1 0 54 0a27 27 0 1 0-54 0`;
     }).join('') : '');
     aim.classList.toggle('wrong', !!hint?.wrong);
+    // Beim Ziehen fliegt der Planet unter dem Finger mit.
+    const s = this.stroke;
+    const head = under.querySelector('.head');
+    const flying = !!s && !s.cross && s.mode === 'draw';
+    head.classList.toggle('on', flying);
+    if (flying) head.style.transform = `translate(${middle(n, s.at).map((v) => `${v}px`).join()})`;
 
     for (let i = 0; i < n * n; i++) {
       const names = [['oben', i - n], ['rechts', i % n < n - 1 ? i + 1 : -1], ['unten', i + n], ['links', i % n ? i - 1 : -1]];
@@ -319,9 +334,12 @@ export class OrbitPlay {
       const shut = rocks[i] ? '' : side(NONE).length ? `, gesperrt nach ${listText(side(NONE))}` : '';
       this.board.setCell(i, 'cell', `${place(n, i)}: ${label}${shut}${bad.cells.has(i) ? ', Regelverstoß' : ''}`);
     }
+    return { complete: new Map(), faults: bad.cells.size + bad.edges.size };
   }
 
   /** Am Ende zieht ein Planet seine Bahn. */
+  tune = [12, 0.13];
+
   celebrate(animate) {
     this.draw({ hint: null });
     const { n, loop } = this.puzzle;

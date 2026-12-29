@@ -1,12 +1,12 @@
 // Macht das Spiel offline spielbar. Online kommt immer die neueste Fassung,
 // ohne Netz die zuletzt geladene.
 
-const CACHE = 'stars-4';
+const CACHE = 'stars-5';
 const FILES = [
-  './', 'css/style.css', 'fonts/jost.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
+  './', 'css/style.css', 'fonts/bagel.woff2', 'fonts/figtree.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   ...[
-    'app', 'auth', 'board', 'code', 'config', 'engine', 'friends', 'game', 'games', 'grid', 'hints', 'ids', 'library', 'logic',
-    'online', 'profile', 'puzzles', 'store', 'text', 'games/star-play', 'games/daynight', 'games/daynight-play',
+    'app', 'art', 'auth', 'board', 'code', 'config', 'effects', 'engine', 'feel', 'friends', 'game', 'games', 'grid', 'hints', 'ids', 'library', 'logic',
+    'online', 'profile', 'puzzles', 'store', 'text', 'touch', 'world', 'games/star-play', 'games/daynight', 'games/daynight-play',
     'games/daynight-pool', 'games/orbit', 'games/orbit-play', 'games/orbit-pool', 'games/picture', 'games/picture-play',
     'games/picture-pool',
   ].map((name) => `js/${name}.js`),

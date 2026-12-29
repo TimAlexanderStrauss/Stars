@@ -28,8 +28,8 @@ export const settings = {
   autoCross: false,
   showErrors: true,
   showTimer: true,
+  sound: true,
   installTip: true,
-  game: 'stern', // zuletzt gewähltes Spiel
   ...read('settings', {}),
 };
 

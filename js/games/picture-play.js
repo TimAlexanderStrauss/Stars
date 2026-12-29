@@ -24,6 +24,8 @@ export class PicturePlay {
     { id: 'blank', html: `${icon('cross')}<span>X</span>` },
   ];
   record = 1;
+  feels = { [FULL]: 'fill', [BLANK]: 'cross', [OPEN]: 'erase' };
+  cellOf = (at) => at;
 
   constructor(puzzle, host) {
     this.puzzle = puzzle;
@@ -157,16 +159,23 @@ export class PicturePlay {
 
   // --- Tipp ---
 
+  mistakes() {
+    return this.state.flatMap((s, i) => (s && s !== this.puzzle.solution[i] ? [i] : []));
+  }
+  erase(cell) {
+    this.state[cell] = OPEN;
+  }
+
   hint() {
-    const { n, solution, clues } = this.puzzle;
-    const wrong = this.state.findIndex((s, i) => s && s !== solution[i]);
-    if (wrong >= 0) {
+    const { n, clues } = this.puzzle;
+    const [wrong] = this.mistakes();
+    if (wrong !== undefined) {
       return {
         text: `Das Feld in ${place(n, wrong)} ist ${this.state[wrong] === FULL ? 'nicht gefüllt' : 'kein X, sondern gefüllt'}.`,
         wrong: true,
         action: 'Feld leeren',
         targets: [wrong],
-        apply: () => (this.state[wrong] = OPEN),
+        apply: () => this.erase(wrong),
       };
     }
     const state = this.state.slice();
@@ -230,16 +239,19 @@ export class PicturePlay {
         `${place(n, i)}: ${['leer', 'gefüllt', 'X'][s]}. Zeile ${clues[r].join(' ') || 0}, Spalte ${clues[n + c].join(' ') || 0}`
       );
     });
+    return { complete: new Map([...complete].map((k) => [k, lineCells(n, k)])), faults: broken.size };
   }
 
   /** Am Ende bekommt das Bild seine Farben. */
+  tune = [12, 0.09];
+
   celebrate(animate) {
     this.draw({ hint: null });
     const { n, colors } = this.puzzle;
     this.board.root.classList.add('solved');
     this.board.root.classList.toggle('celebrate', animate);
     this.board.under.querySelector('.colors').innerHTML = colors
-      .map((color, i) => color && `<path style="--k:${Math.floor(i / n) + (i % n)}" fill="${color}" d="${squares([i], n)}"/>`)
+      .map((color, i) => color && `<path style="--k:${Math.floor(i / n) + (i % n)}" fill="${color}" stroke="${color}" stroke-width="3" d="${squares([i], n)}"/>`)
       .filter(Boolean)
       .join('');
   }

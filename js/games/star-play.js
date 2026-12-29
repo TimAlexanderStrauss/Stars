@@ -22,6 +22,8 @@ const VAL_CHARS = { [EMPTY]: '.', [STAR]: '*', [CROSS]: 'x' };
 const CHAR_VALS = { '.': EMPTY, '*': STAR, x: CROSS };
 
 export class StarPlay {
+  feels = { '*': 'star', x: 'cross', '.': 'erase', 0: 'erase', 1: 'mark', 2: 'mark' };
+  cellOf = (at) => at % CELLS;
   tools = [
     { id: 'set', html: `${icon('cross')}${icon('star')}<span>Setzen</span>` },
     { id: 'mark1', html: '<i class="swatch one"></i><span>Violett</span>' },
@@ -38,9 +40,9 @@ export class StarPlay {
 
   mount(root) {
     this.board = new Board(root, this.regions, {
-      down: (cell, right) => this.down(cell, right),
+      down: (cell, { right }) => this.down(cell, right),
       enter: (cell) => this.enter(cell),
-      up: (cell, moved) => this.up(cell, moved),
+      up: (cell, { moved }) => this.up(cell, moved),
       key: (e, cell) => this.key(e, cell),
     });
   }
@@ -154,6 +156,15 @@ export class StarPlay {
     this.host.draw();
   }
 
+  /** Alles, was der Lösung widerspricht */
+  mistakes() {
+    const star = new Set(this.record);
+    return this.val.flatMap((v, i) => ((v === STAR && !star.has(i)) || (v === CROSS && star.has(i)) ? [i] : []));
+  }
+  erase(cell) {
+    this.val[cell] = EMPTY;
+  }
+
   hint() {
     const hint = makeHint(this.val, this.record, this.groups, settings.autoCross);
     return (
@@ -169,14 +180,24 @@ export class StarPlay {
   draw({ hint }) {
     const { done } = this.host;
     const auto = done ? new Set() : this.autoCrosses();
+    const errors = done ? new Set() : conflicts(this.val, this.groups);
+    const complete = new Map();
+    this.groups.forEach((cells, g) => {
+      const stars = cells.filter((i) => this.val[i] === STAR);
+      if (!done && stars.length === STARS && !stars.some((i) => errors.has(i))) complete.set(g, cells);
+    });
     this.board.update({
       shown: this.val.map((v, i) => (auto.has(i) ? CROSS : v)),
       auto,
       marks: done ? new Array(CELLS).fill(0) : this.marks,
-      errors: settings.showErrors && !done ? conflicts(this.val, this.groups) : new Set(),
+      errors: settings.showErrors ? errors : new Set(),
+      ready: [...complete].flatMap(([g, cells]) => (g >= 2 * N ? cells : [])),
       hint,
     });
+    return { complete, faults: errors.size };
   }
+
+  tune = [18, 0.09];
 
   celebrate(animate) {
     this.draw({ hint: null });

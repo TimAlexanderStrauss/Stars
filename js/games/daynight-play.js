@@ -6,7 +6,7 @@ import { directStep, chainStep } from '../logic.js';
 import { settings } from '../store.js';
 import { place } from '../text.js';
 import {
-  DAY, NIGHT, OPEN, SECRET, SIZES, dayNightModel, decode, isSolved, review, startState, transform,
+  DAY, NIGHT, OPEN, SECRET, SIZES, areasOf, dayNightModel, decode, isSolved, review, startState, transform,
 } from './daynight.js';
 import pool from './daynight-pool.js';
 
@@ -29,6 +29,8 @@ export class DayNightPlay {
     { id: 'night', html: '<i class="swatch night"></i><span>Dunkel</span>' },
   ];
   record = 1;
+  feels = { [DAY]: 'fill', [NIGHT]: 'fill2', [OPEN]: 'erase' };
+  cellOf = (at) => at;
 
   constructor(puzzle, host) {
     this.puzzle = puzzle;
@@ -127,16 +129,23 @@ export class DayNightPlay {
 
   // --- Tipp ---
 
+  mistakes() {
+    return this.state.flatMap((s, i) => (s && s !== this.puzzle.solution[i] ? [i] : []));
+  }
+  erase(cell) {
+    this.set(cell, OPEN);
+  }
+
   hint() {
-    const { n, solution } = this.puzzle;
-    const wrong = this.state.findIndex((s, i) => s && s !== solution[i]);
-    if (wrong >= 0) {
+    const { n } = this.puzzle;
+    const [wrong] = this.mistakes();
+    if (wrong !== undefined) {
       return {
         text: `Das Feld in ${place(n, wrong)} ist nicht ${NAMES[this.state[wrong]]}.`,
         wrong: true,
         action: 'Feld leeren',
         targets: [wrong],
-        apply: () => this.set(wrong, OPEN),
+        apply: () => this.erase(wrong),
       };
     }
     const model = dayNightModel(this.puzzle);
@@ -204,9 +213,14 @@ export class DayNightPlay {
           (alarm.includes(i) ? ', Regelverstoß' : '')
       );
     });
+    const { areas } = areasOf(n, this.state);
+    const complete = new Map(areas.flatMap(({ cells }) => cells.filter((i) => finished.has(i)).map((i) => [i, cells])));
+    return { complete, faults: errors.size };
   }
 
   /** Am Ende gehen in den dunklen Flächen die Sterne auf. */
+  tune = [10, 0.1];
+
   celebrate(animate) {
     this.draw({ hint: null });
     this.board.root.classList.add('solved');

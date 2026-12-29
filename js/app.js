@@ -1,4 +1,5 @@
-import { GAMES, gameOf } from './games.js';
+import { art } from './art.js';
+import { GAMES, SKY, gameOf } from './games.js';
 import { Game } from './game.js';
 import { comparison, rivalList, weekTable } from './friends.js';
 import { GAME_KEYS, LEVELS, hrefOf, makeId, parseId, progressName } from './ids.js';
@@ -11,6 +12,7 @@ import * as online from './online.js';
 import { googleAnswer } from './auth.js';
 import { renderProfile, setupProfile } from './profile.js';
 import { dateText, formatTime, icon } from './text.js';
+import { paint } from './world.js';
 
 const view = document.getElementById('view');
 
@@ -20,25 +22,49 @@ const view = document.getElementById('view');
 
 let shownWeek = new Date();
 
-/** Das Spiel, das die Übersicht gerade zeigt */
-const chosen = () => gameOf(settings.game) || GAMES[0];
+/** Das Spiel, dessen Seite offen ist; null auf der Startseite */
+let hub = null;
 
-function choose(key) {
-  if (settings.game === key) return;
-  settings.game = key;
-  saveSettings();
+const todayId = (def) => makeId(def.key, 'tag', toKey(new Date()));
+
+/** Ein Band der Startseite: ein Tipp, und das heutige Rätsel ist offen. */
+function band(def) {
+  const id = todayId(def);
+  const saved = loadGame(id);
+  const label = saved?.stars ? 'Gelöst' : isOpen(saved) ? 'Weiterspielen' : 'Spielen';
+  return `
+    <section class="band" data-game="${def.key}">
+      <div class="band-inner">
+        <div class="words">
+          <h2>${def.name}</h2>
+          <p>${def.goal}</p>
+          <div class="go">
+            <a class="primary ${saved?.stars ? 'solved-today' : ''}" href="${hrefOf(id)}" aria-label="${def.name} von heute: ${label}">${saved?.stars ? icon('check') : ''}${label}</a>
+            <a class="more" href="#/${def.key}" aria-label="Alle Rätsel von ${def.name}">Alle Rätsel</a>
+          </div>
+        </div>
+        ${art(def.key)}
+      </div>
+    </section>`;
 }
 
-/** Umschalter zwischen den Spielen; der Haken steht für das heutige Rätsel. */
-function gameTabs() {
-  const today = toKey(new Date());
-  return `<nav class="games" aria-label="Spiele">${GAMES.map((def) => {
-    const saved = loadGame(makeId(def.key, 'tag', today));
-    const state = saved?.stars ? 'heute gelöst' : isOpen(saved) ? 'heute angefangen' : 'heute offen';
-    return `<a href="#/${def.key}" class="${saved?.stars ? 'done' : ''}" ${def === chosen() ? 'aria-current="page"' : ''} aria-label="${def.name}, ${state}">
-      <svg class="emblem" viewBox="0 0 48 48" aria-hidden="true"><use href="#g-${def.key}"/></svg>
-      <span>${def.name}</span></a>`;
-  }).join('')}</nav>`;
+/** Vier kleine Sterne: so viele Rätsel von heute sind schon gelöst. */
+function todayStars() {
+  const solved = SKY.filter((def) => loadGame(todayId(def))?.stars).length;
+  return `<span class="tally" role="img" aria-label="${solved} von ${SKY.length} Rätseln von heute gelöst">${SKY.map(
+    (_, k) => `<i class="${k < solved ? 'on' : ''}">${icon('star')}</i>`
+  ).join('')}</span>`;
+}
+
+/** Nach dem Lösen geht es mit dem nächsten offenen Rätsel von heute weiter. */
+function afterDaily(date, key) {
+  if (toKey(date) !== toKey(new Date())) return { href: `#/${key}`, label: 'Zu den Rätseln' };
+  const open = SKY.find((def) => !loadGame(todayId(def))?.stars);
+  return {
+    href: open ? hrefOf(todayId(open)) : '#/',
+    label: open ? `Weiter: ${open.name}` : 'Zur Übersicht',
+    note: `<p class="set">${todayStars()}<span>${open ? 'Rätsel von heute' : 'Alle Rätsel von heute gelöst'}</span></p>`,
+  };
 }
 
 function dayTile(def, date) {
@@ -61,18 +87,18 @@ function dayTile(def, date) {
   return `<a class="${cls.filter(Boolean).join(' ')}" href="${hrefOf(id)}" aria-label="${label}, ${status}">${inner}</a>`;
 }
 
-function levelRow(def, level) {
+function levelTile(def, level) {
   const p = loadProgress(progressName(def.key, level));
   const next = p.current && !p.solved.includes(p.current) ? p.current : nextNumber(def, level);
   const id = makeId(def.key, level, next);
   const facts = p.solved.length ? `${p.solved.length} gelöst, Bestzeit ${formatTime(p.best)}` : def.levels[level];
+  const rank = LEVELS.indexOf(level);
   return `
     <a class="level" href="${hrefOf(id)}">
-      <span class="level-stars" aria-hidden="true">${LEVELS.map(
-        (l, i) => `<i class="${i <= LEVELS.indexOf(level) ? 'on' : ''}">${icon('star')}</i>`
-      ).join('')}</span>
-      <span class="level-text"><strong>${LEVEL_NAMES[level]}</strong><span>${facts}</span></span>
-      <span class="level-go">${isOpen(loadGame(id)) ? 'Weiter' : 'Spielen'}<small>Nr. ${next}</small></span>
+      <span class="level-stars" aria-hidden="true">${LEVELS.map((l, i) => `<i class="${i <= rank ? 'on' : ''}">${icon('star')}</i>`).join('')}</span>
+      <strong>${LEVEL_NAMES[level]}</strong>
+      <span class="level-facts">${facts}</span>
+      <span class="level-go">${isOpen(loadGame(id)) ? 'Weiter mit' : 'Spiel'} Nr. ${next}</span>
     </a>`;
 }
 
@@ -96,15 +122,15 @@ function gameTitle(id) {
   return `${gameOf(game).name}, ${what}`;
 }
 
-/** Direkter Weg zurück ins zuletzt gespielte, noch offene Rätsel. */
+/** Direkter Weg zurück ins zuletzt gespielte, noch offene Rätsel. Die von heute stehen schon auf den Bändern. */
 function resumeRow() {
   const last = lastOpen();
-  if (!last) return '';
+  if (!last || SKY.some((def) => todayId(def) === last.id)) return '';
   const { id, game: saved } = last;
   const time = settings.showTimer ? `, ${formatTime(saved.seconds)}` : '';
   return `
     <a class="resume" href="${hrefOf(id)}">
-      <span><strong>Weiterspielen</strong><span>${gameTitle(id)}${time}</span></span>${icon('next')}
+      <span><b>Weiterspielen</b><span>${gameTitle(id)}${time}</span></span>${icon('next')}
     </a>`;
 }
 
@@ -137,44 +163,75 @@ compareBox.addEventListener('click', (e) => e.target.closest('a') && compareBox.
 
 let homeHtml = '';
 
-function showHome(force = true) {
-  document.title = 'Stars';
-  const def = chosen();
+function accountButton() {
+  if (!online.available) return '';
+  const waiting = online.signedIn() ? loadFriends().filter((f) => f.state === 'received').length : 0;
+  const expired = loadSession() && !online.signedIn();
+  const label = `Konto und Freunde${waiting ? `, ${waiting} neue ${waiting === 1 ? 'Anfrage' : 'Anfragen'}` : ''}`;
+  return `<button class="round" data-open="profile" aria-label="${label}">${icon('user')}${waiting || expired ? '<i class="dot"></i>' : ''}</button>`;
+}
+
+const settingsButton = `<button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>`;
+
+function homePage() {
+  const now = new Date();
+  return `
+    <div class="top">
+      <header class="bar">
+        <h1 class="logo"><span class="logo-star">${icon('star')}${icon('face')}</span>Stars</h1>
+        ${accountButton()}
+        ${settingsButton}
+      </header>
+      <p class="today"><span><b>${dateText(now, { weekday: 'long', day: 'numeric', month: 'long' })}</b><br>Stufe: ${LEVEL_NAMES[dailyLevel(now)]}</span>${todayStars()}</p>
+      ${installTip()}
+      ${resumeRow()}
+    </div>
+    ${SKY.map(band).join('')}
+    <footer>Privates Fanprojekt, angeregt durch die Rätsel von Inkwell Games. Keine Verbindung zu Inkwell Games: Rätsel, Namen und Zeichnungen sind eigene. Bildmotive im Fernrohr nach Noto Emoji von Google (Apache-Lizenz 2.0).</footer>`;
+}
+
+function hubPage(def) {
   const week = weekOf(shownWeek);
   const isThisWeek = week.some((d) => toKey(d) === toKey(new Date()));
   const hasPrevious = week[0] > FIRST_DAY;
   const span = `${dateText(week[0], { day: 'numeric', month: 'long' })} bis ${dateText(week[6], { day: 'numeric', month: 'long' })}`;
-  const waiting = online.signedIn() ? loadFriends().filter((f) => f.state === 'received').length : 0;
-  const expired = online.available && loadSession() && !online.signedIn();
-  const accountLabel = `Konto und Freunde${waiting ? `, ${waiting} neue ${waiting === 1 ? 'Anfrage' : 'Anfragen'}` : ''}`;
-  const html = `
+  return `
     <header class="bar">
-      <h1 class="logo">${icon('star')}Stars</h1>
-      ${online.available ? `<button class="round" data-open="profile" aria-label="${accountLabel}">${icon('user')}${waiting || expired ? '<i class="dot"></i>' : ''}</button>` : ''}
+      <a class="round" href="#/" aria-label="Zur Startseite">${icon('back')}</a>
+      <span class="space"></span>
+      ${accountButton()}
       <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
-      <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
+      ${settingsButton}
     </header>
-    ${installTip()}
-    ${resumeRow()}
-    ${gameTabs()}
+    <div class="poster">
+      <div class="words"><h1>${def.name}</h1><p>${def.goal}</p></div>
+      ${art(def.key)}
+    </div>
     <section aria-labelledby="week-title">
       <div class="section-head">
         <h2 id="week-title">${isThisWeek ? 'Diese Woche' : span}</h2>
-        <button class="round small" data-week="-7" aria-label="Woche davor" ${hasPrevious ? '' : 'disabled'}>${icon('back')}</button>
-        <button class="round small" data-week="7" aria-label="Woche danach" ${isThisWeek ? 'disabled' : ''}>${icon('next')}</button>
+        <button class="round" data-week="-7" aria-label="Woche davor" ${hasPrevious ? '' : 'disabled'}>${icon('back')}</button>
+        <button class="round" data-week="7" aria-label="Woche danach" ${isThisWeek ? 'disabled' : ''}>${icon('next')}</button>
       </div>
       <div class="week">${week.map((date) => dayTile(def, date)).join('')}</div>
       ${weekTable(def.key, week)}
     </section>
     <section aria-labelledby="free-title">
       <h2 id="free-title">Freies Spiel</h2>
-      <div class="levels">${LEVELS.map((level) => levelRow(def, level)).join('')}</div>
-    </section>
-    <footer>Privates Fanprojekt, angeregt durch die Rätsel von Inkwell Games. Keine Verbindung zu Inkwell Games: Rätsel, Namen und Zeichnungen sind eigene. Bildmotive im Fernrohr nach Noto Emoji von Google (Apache-Lizenz 2.0).</footer>`;
+      <div class="levels">${LEVELS.map((level) => levelTile(def, level)).join('')}</div>
+    </section>`;
+}
+
+/** Zeigt die Startseite oder die Seite des Spiels in hub. */
+function showHome(force = true) {
+  const def = hub && gameOf(hub);
+  const html = def ? hubPage(def) : homePage();
   if (!force && html === homeHtml) return;
   homeHtml = html;
-  view.className = 'home';
+  document.title = def ? `${def.name} – Stars` : 'Stars';
+  view.className = def ? 'hub' : 'home';
   view.innerHTML = html;
+  paint(def ? def.key : 'home');
 }
 
 view.addEventListener('click', (e) => {
@@ -208,29 +265,31 @@ let game = null;
 /** Gibt null zurück, wenn es das Rätsel nicht (oder noch nicht) gibt. */
 function openGame(key, kind, value) {
   const def = gameOf(key);
-  const common = {
-    id: makeId(key, kind, value),
-    def,
-    next: (level, number) => hrefOf(makeId(key, level, nextNumber(def, level, number))),
-  };
   if (kind === 'tag') {
     const date = fromKey(value);
     if (!date || toKey(date) > toKey(new Date()) || date < FIRST_DAY) return null;
-    choose(key);
-    return new Game({ ...common, level: dailyLevel(date), date, puzzle: def.library.daily(date) });
+    return new Game({
+      id: makeId(key, kind, value), def, level: dailyLevel(date), date, puzzle: def.library.daily(date),
+      back: toKey(date) === toKey(new Date()) ? '#/' : `#/${key}`,
+      next: () => afterDaily(date, key),
+    });
   }
   const number = Number(value);
   if (!LEVELS.includes(kind) || !Number.isInteger(number) || number < 1 || number > def.library.total(kind)) return null;
-  choose(key);
   const name = progressName(key, kind);
   const progress = loadProgress(name);
   if (progress.current !== number) saveProgress(name, { ...progress, current: number });
-  return new Game({ ...common, id: makeId(key, kind, number), level: kind, number, puzzle: def.library.numbered(kind, number) });
+  return new Game({
+    id: makeId(key, kind, number), def, level: kind, number, puzzle: def.library.numbered(kind, number),
+    back: `#/${key}`,
+    next: () => ({ href: hrefOf(makeId(key, kind, nextNumber(def, kind, number))), label: 'Nächstes Rätsel' }),
+  });
 }
 
 function route() {
   game?.destroy();
   game = null;
+  hub = null;
   const answer = online.available && googleAnswer();
   if (answer) {
     history.replaceState(null, '', `${location.pathname}#/`); // der Ausweis bleibt nicht im Verlauf stehen
@@ -250,10 +309,10 @@ function route() {
   }
   // #/leicht/12 gehört zum Sternspiel, sonst steht das Spiel davor: #/bahn/leicht/12
   const key = GAME_KEYS.includes(parts[0]) ? parts.shift() : null;
-  if (key) choose(key);
   const [kind, value] = parts;
   if (kind && value) game = openGame(key || 'stern', kind, value);
   if (!game) {
+    hub = key;
     showHome();
     refreshOnline();
   }
@@ -333,11 +392,11 @@ const settingsBox = document.getElementById('settings');
 const profileBox = document.getElementById('profile');
 
 function renderHelp() {
-  const def = game?.def || chosen();
+  const def = game?.def || gameOf(hub || 'stern');
   help.innerHTML = `
     <h2 id="help-title">${def.name}: So geht’s</h2>
     ${def.help}
-    <p>Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung.</p>
+    <p>Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung. <b>Prüfen</b> sagt dir, ob bis hierhin alles stimmt, und zählt wie ein Tipp.</p>
     <form method="dialog"><button class="primary">Alles klar</button></form>`;
 }
 
@@ -345,6 +404,7 @@ const TOGGLES = [
   ['autoCross', 'X automatisch setzen', 'Dort, wo nach den Regeln nichts mehr hinkann'],
   ['showErrors', 'Regelverstöße sofort zeigen', 'Sonst merkst du Fehler erst am Schluss'],
   ['showTimer', 'Zeit anzeigen', ''],
+  ['sound', 'Töne', 'Leise Klänge beim Setzen und Lösen'],
 ];
 
 function renderSettings() {
@@ -373,6 +433,7 @@ function renderSettings() {
 
 function applyTheme() {
   document.documentElement.dataset.theme = settings.theme;
+  paint();
 }
 
 const report = (text) => (settingsBox.querySelector('[data-result]').textContent = text);

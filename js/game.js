@@ -9,28 +9,35 @@
 //   solved           ist es gelöst?
 //   nearly           Hinweis, wenn alles voll, aber etwas falsch ist
 //   finish()         Lösung einsetzen, wenn ein gelöstes Rätsel geöffnet wird
+//   mistakes()       Stellen, die der Lösung widersprechen; erase(stelle) leert sie
 //   hint()           { text, action, apply(), … } oder null
-//   draw({ hint })   Brett zeichnen
+//   draw({ hint })   Brett zeichnen; gibt { complete, faults } zurück:
+//                    fertige Reihen und Flächen (Schlüssel → Felder), Zahl der Regelverstöße
+//   feels            Klang zu jedem Zeichen aus pack(); cellOf(stelle) nennt das Feld dazu
 //   celebrate(anim)  Bild nach dem Lösen
+//   tune             [Töne, Abstand] der Melodie dazu
 //   record           was als „gelöst“ gespeichert wird
 //   winNote          Zeile unter der Zeit, darf leer sein
 
 import { LEVEL_NAMES } from './library.js';
 import { progressName } from './ids.js';
 import { inWords, rivalList, rivals } from './friends.js';
+import { grow, ring, wave } from './effects.js';
+import { feel, melody } from './feel.js';
 import * as online from './online.js';
 import { loadGame, loadProgress, saveGame, saveProgress, settings } from './store.js';
 import { dateText, formatTime, icon, tips } from './text.js';
+import { paint } from './world.js';
 
 const HISTORY = 80;
 const view = document.getElementById('view');
 
 export class Game {
-  /** def: Eintrag aus games.js; next(level, number): Adresse des nächsten Rätsels */
+  /** def: Eintrag aus games.js; back: Adresse der Übersicht; next(): { href, label, note } nach dem Lösen */
   constructor(options) {
     this.options = options;
-    const { id, def, level, number, date, puzzle, next } = options;
-    Object.assign(this, { id, def, level, number, date, next });
+    const { id, def, level, number, date, puzzle, back, next } = options;
+    Object.assign(this, { id, def, level, number, date, back, next });
     this.hintShown = null;
     this.redoStack = [];
     this.undoStack = [];
@@ -101,10 +108,11 @@ export class Game {
     const title = date ? dateText(date, { weekday: 'long', day: 'numeric', month: 'long' }) : `${level} Nr. ${this.number}`;
     document.title = `${def.name}, ${title} – Stars`;
     view.className = `play play-${def.key}`;
+    paint(def.key);
     view.innerHTML = `
       <header class="bar">
-        <a class="round" href="#/" aria-label="Zur Übersicht">${icon('back')}</a>
-        <h1 class="title">${date ? dateText(date, { weekday: 'short', day: 'numeric', month: 'long' }) : title}<small>${def.name}${date ? `, ${level}` : ''}</small></h1>
+        <a class="round" href="${this.back}" aria-label="Zur Übersicht">${icon('back')}</a>
+        <h1 class="title">${date ? dateText(date, { weekday: 'short', day: 'numeric', month: 'short' }) : title}<small>${def.name}${date ? `, ${level}` : ''}</small></h1>
         <span class="clock" role="timer" aria-label="Spielzeit"></span>
         <button class="round" data-open="help" aria-label="Anleitung">${icon('help')}</button>
         <button class="round" data-open="settings" aria-label="Einstellungen">${icon('gear')}</button>
@@ -119,6 +127,7 @@ export class Game {
             <button data-do="undo">${icon('undo')}<span>Zurück</span></button>
             <button data-do="redo">${icon('redo')}<span>Vor</span></button>
             <button data-do="tip">${icon('hint')}<span>Tipp</span></button>
+            <button data-do="check">${icon('check')}<span>Prüfen</span></button>
             <button data-do="reset">${icon('reset')}<span>Leeren</span></button>
           </div>
         </div>
@@ -167,6 +176,8 @@ export class Game {
   /** Ein Strich (Tippen oder Wischen) ist genau ein Rückgängig-Schritt. */
   begin() {
     this.before = this.play.pack();
+    this.live = true;
+    this.steps = 0;
   }
 
   commit() {
@@ -182,6 +193,7 @@ export class Game {
 
   travel(from, to) {
     if (this.done || !from.length) return;
+    feel('undo');
     to.push(this.play.pack());
     this.play.load(from.pop());
     this.changed();
@@ -215,9 +227,50 @@ export class Game {
 
   tip() {
     if (this.done) return;
-    if (!this.hintShown) this.hints++;
-    this.hintShown = this.play.hint();
-    if (!this.hintShown) return;
+    if (this.hintShown) {
+      this.clearHint();
+      this.draw();
+      return;
+    }
+    this.hints++;
+    this.showHint(this.play.hint());
+  }
+
+  /** Stimmt bis hierhin alles? Das verrät etwas, darum zählt es wie ein Tipp. */
+  check() {
+    if (this.done) return;
+    this.clearHint();
+    if (!this.play.touched) {
+      this.say('Noch liegt nichts auf dem Brett.');
+      this.draw();
+      return;
+    }
+    const now = this.play.pack();
+    if (this.checked !== now) this.hints++; // dieselbe Stellung zählt nur einmal
+    this.checked = now;
+    const wrong = this.play.mistakes();
+    if (!wrong.length) {
+      feel('good');
+      this.say('Bis hierhin stimmt alles.');
+      this.draw();
+      return;
+    }
+    feel('bad');
+    this.showHint({
+      text: wrong.length === 1 ? 'An einer Stelle stimmt etwas nicht.' : `An ${wrong.length} Stellen stimmt etwas nicht.`,
+      wrong: true,
+      action: 'Fehler löschen',
+      targets: wrong,
+      area: [],
+      ghosts: [],
+      crosses: [],
+      apply: () => wrong.forEach((at) => this.play.erase(at)),
+    });
+  }
+
+  showHint(hint) {
+    this.hintShown = hint;
+    if (!hint) return;
     this.draw();
     this.message.innerHTML = `
       <p>${this.hintShown.text}</p>
@@ -282,22 +335,55 @@ export class Game {
 
   showWin(animate) {
     this.play.celebrate(animate);
+    if (animate) melody(...this.play.tune, 0.25);
     view.classList.add('finished');
+    view.classList.toggle('fresh', animate);
     const hints = this.hints ? ` mit ${tips(this.hints)}` : '';
+    const next = this.next();
     this.message.className = 'message open win';
     this.message.innerHTML = `
-      <p><strong>Gelöst in ${formatTime(this.seconds)}</strong>${hints}</p>
-      ${this.play.winNote ? `<p>${this.play.winNote}</p>` : ''}
+      <h2>Gelöst!</h2>
+      <p><b>${formatTime(this.seconds)}</b>${hints}${this.play.winNote ? `. ${this.play.winNote}` : ''}</p>
       <div data-rivals>${rivalList(this.id)}</div>
+      ${next.note || ''}
       <div class="message-actions">
-        <a class="primary" href="${this.date ? '#/' : this.next(this.level, this.number)}">${this.date ? 'Zur Übersicht' : 'Nächstes Rätsel'}</a>
-        <button data-again>Nochmal spielen</button>
+        <a class="primary" href="${next.href}">${next.label}</a>
+        <button data-again>Nochmal</button>
       </div>`;
     this.message.querySelector('[data-again]').onclick = () => this.reset();
   }
 
+  /** Beantwortet einen Zug mit Klang und Bewegung, je nachdem was sich geändert hat. */
+  respond({ complete, faults }) {
+    const { play } = this;
+    const now = play.pack();
+    const old = this.seen;
+    const known = this.complete;
+    const worse = faults > this.faults && settings.showErrors;
+    Object.assign(this, { seen: now, complete, faults });
+    const live = this.live;
+    if (this.before === undefined) this.live = false;
+    if (!live || this.done || now === old) return;
+    const spots = [...now].flatMap((ch, at) => (ch !== old[at] ? [at] : []));
+    const kinds = spots.map((at) => play.feels[now[at]]);
+    const kind = kinds.find((k) => k !== 'erase') || 'erase';
+    feel(worse ? 'bad' : kind, this.steps++);
+    const { cells, n } = play.board;
+    if (play.cellOf && spots.length < 12) {
+      spots.forEach((at, k) => {
+        if (kinds[k] === 'star') ring(cells[play.cellOf(at)]);
+        if (kinds[k].startsWith('fill')) grow(cells[play.cellOf(at)]);
+      });
+    }
+    const fresh = [...complete].filter(([key]) => !known.has(key)).flatMap(([, list]) => list);
+    if (!fresh.length || worse) return;
+    feel('line');
+    wave(cells, fresh, n, play.cellOf(spots[0]));
+  }
+
   draw() {
-    this.play.draw({ hint: this.hintShown });
+    const state = this.play.draw({ hint: this.hintShown });
+    this.respond(state);
     view.querySelector('[data-do="undo"]').disabled = !this.undoStack.length;
     view.querySelector('[data-do="redo"]').disabled = !this.redoStack.length;
   }

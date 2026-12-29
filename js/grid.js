@@ -2,14 +2,15 @@
 // Zeichenebenen, dazwischen ein Gitter aus Feldern, das Tippen, Wischen und
 // Tasten weitergibt.
 
+import { strokes } from './touch.js';
+
 export const U = 100; // Feldgröße in SVG-Einheiten
 const PAD = 5;
 
 export class GridBoard {
   /**
    * gutter: Rand für Zahlen links und oben, in Feldern
-   * on.down(cell, { x, y, right }), on.enter(cell), on.up(cell, { x, y, moved }), on.key(event, cell)
-   * x, y: Stelle im Feld, 0 bis 1
+   * on.down, on.enter, on.up wie in touch.js, dazu on.key(event, cell)
    */
   constructor(root, { n, gutter = 0, label, on }) {
     this.root = root;
@@ -62,55 +63,15 @@ export class GridBoard {
     return `<rect class="frame" width="${n * U}" height="${n * U}" rx="22"/>`;
   }
 
-  spot(e) {
-    const box = this.grid.getBoundingClientRect();
-    const x = ((e.clientX - box.left) / box.width) * this.n;
-    const y = ((e.clientY - box.top) / box.height) * this.n;
-    const [c, r] = [Math.floor(x), Math.floor(y)];
-    const inside = r >= 0 && r < this.n && c >= 0 && c < this.n;
-    return { cell: inside ? r * this.n + c : -1, x: x - c, y: y - r };
-  }
-
   listen() {
-    let active = null;
-    this.grid.addEventListener('pointerdown', (e) => {
-      if (active) return;
-      const { cell, x, y } = this.spot(e);
-      if (cell < 0) return;
-      e.preventDefault();
-      this.grid.setPointerCapture(e.pointerId);
-      active = { id: e.pointerId, last: cell, x: e.clientX, y: e.clientY, moved: false };
-      this.setFocus(cell, false);
-      this.on.down(cell, { x, y, right: e.button === 2 });
+    strokes(this.grid, this.n, this.cells, {
+      down: (cell, at) => {
+        this.setFocus(cell, false);
+        this.on.down(cell, at);
+      },
+      enter: (cell) => this.on.enter(cell),
+      up: (cell, at) => this.on.up(cell, at),
     });
-    this.grid.addEventListener('pointermove', (e) => {
-      if (!active || e.pointerId !== active.id) return;
-      // Bei schnellem Wischen keine Felder überspringen.
-      const steps = Math.ceil(Math.hypot(e.clientX - active.x, e.clientY - active.y) / 6) || 1;
-      for (let s = 1; s <= steps; s++) {
-        const { cell } = this.spot({
-          clientX: active.x + ((e.clientX - active.x) * s) / steps,
-          clientY: active.y + ((e.clientY - active.y) * s) / steps,
-        });
-        if (cell >= 0 && cell !== active.last) {
-          active.last = cell;
-          active.moved = true;
-          this.on.enter(cell);
-        }
-      }
-      active.x = e.clientX;
-      active.y = e.clientY;
-    });
-    const end = (e) => {
-      if (!active || e.pointerId !== active.id) return;
-      const { moved, last } = active;
-      active = null;
-      const { x, y } = this.spot(e);
-      this.on.up(last, { x, y, moved: moved || e.type === 'pointercancel' });
-    };
-    this.grid.addEventListener('pointerup', end);
-    this.grid.addEventListener('pointercancel', end);
-    this.grid.addEventListener('contextmenu', (e) => e.preventDefault());
     this.grid.addEventListener('keydown', (e) => {
       const move = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
       if (!move) {

@@ -1,6 +1,7 @@
 // Zeichnet das Spielfeld und übersetzt Tippen, Wischen und Tasten in Aktionen.
 
 import { N, CELLS, STAR, CROSS, rowOf, colOf } from './engine.js';
+import { strokes } from './touch.js';
 
 const U = 100; // Feldgröße in SVG-Einheiten
 const PAD = 5; // halbe Rahmenstärke
@@ -73,16 +74,18 @@ export function miniConstellation(stars) {
 
 export class Board {
   /**
-   * on.down(cell), on.enter(cell), on.up(cell, moved), on.key(event, cell)
+   * on.down, on.enter, on.up wie in touch.js, dazu on.key(event, cell)
    */
   constructor(root, regions, on) {
     this.root = root;
     this.on = on;
     this.focus = 0;
+    this.n = N;
     const box = `${-PAD} ${-PAD} ${N * U + 2 * PAD} ${N * U + 2 * PAD}`;
     root.innerHTML = `
       <svg class="layer under" viewBox="${box}" aria-hidden="true">
         <rect class="paper" width="${N * U}" height="${N * U}" rx="22"/>
+        <path class="ready-area"/>
         <g class="tints"></g>
         <g class="marks mark1"></g>
         <g class="marks mark2"></g>
@@ -96,6 +99,7 @@ export class Board {
       </svg>`;
     this.regions = regions;
     this.grid = root.querySelector('.cells');
+    this.ready = root.querySelector('.ready-area');
     this.tints = root.querySelector('.tints');
     this.markLayers = [root.querySelector('.mark1'), root.querySelector('.mark2')];
     this.figure = root.querySelector('.figure');
@@ -120,52 +124,15 @@ export class Board {
     this.listen();
   }
 
-  cellAt(x, y) {
-    const box = this.grid.getBoundingClientRect();
-    const c = Math.floor(((x - box.left) / box.width) * N);
-    const r = Math.floor(((y - box.top) / box.height) * N);
-    return r >= 0 && r < N && c >= 0 && c < N ? r * N + c : -1;
-  }
-
   listen() {
-    let active = null;
-    this.grid.addEventListener('pointerdown', (e) => {
-      if (active) return;
-      const cell = this.cellAt(e.clientX, e.clientY);
-      if (cell < 0) return;
-      e.preventDefault();
-      this.grid.setPointerCapture(e.pointerId);
-      active = { id: e.pointerId, last: cell, x: e.clientX, y: e.clientY, moved: false };
-      this.setFocus(cell, false);
-      this.on.down(cell, e.button === 2);
+    strokes(this.grid, N, this.cells, {
+      down: (cell, at) => {
+        this.setFocus(cell, false);
+        this.on.down(cell, at);
+      },
+      enter: (cell) => this.on.enter(cell),
+      up: (cell, at) => this.on.up(cell, at),
     });
-    this.grid.addEventListener('pointermove', (e) => {
-      if (!active || e.pointerId !== active.id) return;
-      // Bei schnellem Wischen keine Felder überspringen.
-      const steps = Math.ceil(Math.hypot(e.clientX - active.x, e.clientY - active.y) / 12) || 1;
-      for (let s = 1; s <= steps; s++) {
-        const cell = this.cellAt(
-          active.x + ((e.clientX - active.x) * s) / steps,
-          active.y + ((e.clientY - active.y) * s) / steps
-        );
-        if (cell >= 0 && cell !== active.last) {
-          active.last = cell;
-          active.moved = true;
-          this.on.enter(cell);
-        }
-      }
-      active.x = e.clientX;
-      active.y = e.clientY;
-    });
-    const end = (e) => {
-      if (!active || e.pointerId !== active.id) return;
-      const { moved, last } = active;
-      active = null;
-      this.on.up(last, moved || e.type === 'pointercancel');
-    };
-    this.grid.addEventListener('pointerup', end);
-    this.grid.addEventListener('pointercancel', end);
-    this.grid.addEventListener('contextmenu', (e) => e.preventDefault());
     this.grid.addEventListener('keydown', (e) => {
       const move = { ArrowUp: -N, ArrowDown: N, ArrowLeft: -1, ArrowRight: 1 }[e.key];
       if (move) {
@@ -186,8 +153,9 @@ export class Board {
     this.cells[cell].focus({ preventScroll: true, focusVisible: visible });
   }
 
-  /** shown: Brett inklusive automatischer X; auto: Menge dieser Felder. */
-  update({ shown, auto, marks, errors, hint }) {
+  /** shown: Brett inklusive automatischer X; auto: Menge dieser Felder; ready: Felder fertiger Regionen. */
+  update({ shown, auto, marks, errors, ready, hint }) {
+    this.ready.setAttribute('d', ready.map((i) => `M${colOf(i) * U} ${rowOf(i) * U}h${U}v${U}h${-U}z`).join(''));
     for (let i = 0; i < CELLS; i++) {
       const state = shown[i] === STAR ? 'star' : shown[i] === CROSS ? 'cross' : 'empty';
       const cell = this.cells[i];
@@ -225,7 +193,11 @@ export class Board {
         return `<path pathLength="1" style="--k:${k}" d="M${p(cut)}L${p(1 - cut)}"/>`;
       })
       .join('');
-    stars.forEach((i, k) => this.cells[i].style.setProperty('--k', k));
+    // Beim Lösen wachen die Sterne nacheinander auf.
+    stars.forEach((i, k) => {
+      this.cells[i].style.setProperty('--k', k);
+      this.cells[i].insertAdjacentHTML('beforeend', '<svg class="face" viewBox="0 0 24 24"><use href="#i-face"/></svg>');
+    });
   }
 }
 
