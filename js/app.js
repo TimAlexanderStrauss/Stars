@@ -178,7 +178,7 @@ function homePage() {
   return `
     <div class="top">
       <header class="bar">
-        <h1 class="logo"><span class="logo-star">${icon('star')}${icon('face')}</span>Stars</h1>
+        <h1 class="logo"><span class="logo-star">${icon('star')}${icon('face')}</span>Sternwarte</h1>
         ${accountButton()}
         ${settingsButton}
       </header>
@@ -228,7 +228,7 @@ function showHome(force = true) {
   const html = def ? hubPage(def) : homePage();
   if (!force && html === homeHtml) return;
   homeHtml = html;
-  document.title = def ? `${def.name} – Stars` : 'Stars';
+  document.title = def ? `${def.name} – Sternwarte` : 'Sternwarte';
   view.className = def ? 'hub' : 'home';
   view.innerHTML = html;
   paint(def ? def.key : 'home');
@@ -440,7 +440,7 @@ const report = (text) => (settingsBox.querySelector('[data-result]').textContent
 
 async function exportProgress() {
   saveNow();
-  const file = new File([exportAll()], `stars-spielstand-${toKey(new Date())}.txt`, { type: 'text/plain' });
+  const file = new File([exportAll()], `sternwarte-spielstand-${toKey(new Date())}.txt`, { type: 'text/plain' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });

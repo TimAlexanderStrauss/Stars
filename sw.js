@@ -1,7 +1,7 @@
 // Macht das Spiel offline spielbar. Online kommt immer die neueste Fassung,
 // ohne Netz die zuletzt geladene.
 
-const CACHE = 'stars-5';
+const CACHE = 'stars-6';
 const FILES = [
   './', 'css/style.css', 'fonts/bagel.woff2', 'fonts/figtree.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   ...[
@@ -12,9 +12,13 @@ const FILES = [
   ].map((name) => `js/${name}.js`),
 ];
 
+// Beim Server nachfragen, statt dem Zwischenspeicher des Browsers zu glauben. Sonst
+// mischen sich in den ersten Minuten nach einer Änderung alte und neue Dateien.
+const CHECK = { cache: 'no-cache' };
+
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((file) => new Request(file, CHECK)))));
 });
 
 self.addEventListener('activate', (e) => {
@@ -28,7 +32,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  const fresh = fetch(e.request).then(async (res) => {
+  const fresh = fetch(e.request.url, CHECK).then(async (res) => {
     if (res.ok) (await caches.open(CACHE)).put(e.request, res.clone());
     return res;
   });

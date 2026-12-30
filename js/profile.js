@@ -262,7 +262,7 @@ export function setupProfile(box, { beforeSync, afterChange, compare }) {
     if (e.target.closest('[data-share]')) {
       const { code } = loadMe();
       const url = `${location.href.split('#')[0]}#/freund/${code}`;
-      const text = `Spiel mit mir Stars! Mein Freundescode: ${online.showCode(code)}`;
+      const text = `Rätsle mit mir in der Sternwarte! Mein Freundescode: ${online.showCode(code)}`;
       try {
         if (navigator.share) await navigator.share({ text, url });
         else {

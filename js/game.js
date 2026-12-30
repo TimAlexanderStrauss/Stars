@@ -106,7 +106,7 @@ export class Game {
     const { date, def, play } = this;
     const level = LEVEL_NAMES[this.level];
     const title = date ? dateText(date, { weekday: 'long', day: 'numeric', month: 'long' }) : `${level} Nr. ${this.number}`;
-    document.title = `${def.name}, ${title} – Stars`;
+    document.title = `${def.name}, ${title} – Sternwarte`;
     view.className = `play play-${def.key}`;
     paint(def.key);
     view.innerHTML = `

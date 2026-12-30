@@ -1,4 +1,4 @@
-# Stars
+# Sternwarte
 
 Vier Logikrätsel für Handy und Browser, jeden Tag neu und in vier Schwierigkeiten:
 
