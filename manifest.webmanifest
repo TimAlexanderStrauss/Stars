@@ -1,7 +1,7 @@
 {
   "name": "Sternwarte",
   "short_name": "Sternwarte",
-  "description": "Vier Logikrätsel in vier Schwierigkeiten",
+  "description": "Fünf Logikrätsel in vier Schwierigkeiten",
   "lang": "de",
   "start_url": "./",
   "scope": "./",

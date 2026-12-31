@@ -1,6 +1,6 @@
 # Sternwarte
 
-Vier Logikrätsel für Handy und Browser, jeden Tag neu und in vier Schwierigkeiten:
+Fünf Logikrätsel für Handy und Browser, jeden Tag neu und in vier Schwierigkeiten:
 
 | Spiel | Ziel |
 | --- | --- |
@@ -8,6 +8,7 @@ Vier Logikrätsel für Handy und Browser, jeden Tag neu und in vier Schwierigkei
 | **Tag & Nacht** | Jedes Feld wird hell oder dunkel. Jede Fläche enthält genau eine Zahl, und die nennt ihre Größe. |
 | **Umlaufbahn** | Eine einzige geschlossene Bahn führt durch jedes freie Feld. |
 | **Fernrohr** | Zahlen am Rand verraten die gefüllten Blöcke. Am Ende erscheint ein farbiges Bild. |
+| **Frachtraum** | Kisten seitwärts schieben und fallen lassen, bis alle unter der Ladelinie liegen. |
 
 **Spielen:** https://timalexanderstrauss.github.io/Stars/
 
@@ -20,7 +21,7 @@ Am Handy über „Zum Home-Bildschirm“ installieren, dann läuft es wie eine A
 - Tipps, die den nächsten logischen Schritt begründen
 - „Prüfen“ sagt, ob bis hierhin alles stimmt, und zählt wie ein Tipp
 - Leise Töne zu jedem Zug (abschaltbar), fertige Reihen und Flächen leuchten auf
-- Rückgängig, Zeit, helles und dunkles Design, Bedienung mit Finger, Maus oder Tastatur
+- Rückgängig bis zum ersten Zug (auch im „Frachtraum“), Zeit, helles und dunkles Design, Bedienung mit Finger, Maus oder Tastatur
 - Gelöste Rätsel und Zwischenstände werden bei jedem Zug auf dem Gerät gespeichert
 - Optional: automatischer Abgleich zwischen Geräten und Zeitenvergleich mit Freunden, wenn man sich anmeldet
 - Spielstand als Datei sichern und auf einem anderen Gerät laden, beide Stände werden zusammengeführt
@@ -45,7 +46,7 @@ Die Anmeldung läuft über die ganze Seite statt über ein Popup, weil Popups in
 
 ## Wie die Schwierigkeit entsteht
 
-Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Ein Löser, der nur begründbare Schritte macht, spielt es durch, und was er dafür braucht, bestimmt die Stufe. Bei den Sternen:
+Außer im „Frachtraum“ hat jedes Rätsel genau eine Lösung und geht ohne Raten auf. Ein Löser, der nur begründbare Schritte macht, spielt es durch, und was er dafür braucht, bestimmt die Stufe. Bei den Sternen:
 
 | Stufe | Nötig ist |
 | --- | --- |
@@ -56,6 +57,8 @@ Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Ein Löser, der nu
 
 „Tag & Nacht“ und „Umlaufbahn“ wachsen von 6 × 6 bis 9 × 9 Felder und brauchen dabei immer mehr Gedankenketten (`levelFits` in `tools/*-maker.mjs`). „Fernrohr“ wächst von 8 × 8 bis 15 × 15 und geht immer Reihe für Reihe auf.
 
+Im „Frachtraum“ zählt, wie viele Züge die kürzeste Lösung braucht: leicht 3 bis 4, mittel 5 bis 7, schwer 8 bis 10, Experte 11 bis 14. Dazu gibt es Mindestwerte für die Zahl der möglichen Stellungen und den Anteil der Sackgassen (`LEVELS` in `tools/cargo-maker.mjs`). Tipps und „Prüfen“ rechnen alle erreichbaren Stellungen durch. Sie erkennen darum jede Sackgasse und führen dorthin zurück, wo es noch aufging.
+
 ## Vorrat
 
 | Spiel | Rätsel je Stufe | gedreht und gespiegelt |
@@ -64,6 +67,7 @@ Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Ein Löser, der nu
 | Tag & Nacht | 160 | 16-fach (auch Farben getauscht) |
 | Umlaufbahn | 400 | 8-fach |
 | Fernrohr | 295 bis 349 Motive | nur gespiegelt |
+| Frachtraum | 300 | 2-fach (gespiegelt) |
 
 Ein Teil davon ist für die Tagesrätsel reserviert. Beim „Fernrohr“ kehren Motive deshalb am ehesten wieder.
 
@@ -77,13 +81,14 @@ npm test                # prüft alle Rätsel und die Spiellogik
 npm run generate 1200   # erzeugt js/puzzles.js neu (ändert auch die Tagesrätsel)
 npm run generate:games orbit 400      # Vorrat für „Umlaufbahn“
 npm run generate:games daynight 160   # Vorrat für „Tag & Nacht“
+npm run generate:games cargo 300      # Vorrat für „Frachtraum“
 ```
 
 Jedes Spiel besteht aus Regeln und Löser (`js/games/orbit.js`), Oberfläche (`orbit-play.js`) und Vorrat (`orbit-pool.js`). Rahmen, Speichern, Tipps und Vergleich mit Freunden sind für alle gleich. Die Bilder für „Fernrohr“ macht `tools/pictures.py` aus Noto Emoji.
 
 ## Hinweis
 
-Privates Fanprojekt, angeregt durch [Inkwell Games](https://inkwellgames.com). Es gibt keine Verbindung zu Inkwell Games. Die Spielprinzipien sind altbekannte Rätselarten (Star Battle, Nurikabe-Verwandte, Rundwege, Nonogramme), Rätsel, Namen, Grafik und Code sind eigenständig.
+Privates Fanprojekt, angeregt durch [Inkwell Games](https://inkwellgames.com) und, beim „Frachtraum“, durch das Schieberätsel [Kestli](https://www.sueddeutsche.de/raetsel/kestli/spielen) von Johannes Kestler (Süddeutsche Zeitung). Es gibt keine Verbindung zu ihnen. Die Spielprinzipien sind altbekannte Rätselarten (Star Battle, Nurikabe-Verwandte, Rundwege, Nonogramme), das von Kestli ist neuer. Rätsel, Namen, Grafik und Code sind eigenständig.
 
 - Schriften: Bagel Fat One und Figtree (SIL Open Font License, siehe `fonts/OFL.txt`)
 - Bildmotive im „Fernrohr“: verkleinert und bearbeitet nach [Noto Emoji](https://github.com/googlefonts/noto-emoji) von Google (Apache License 2.0, siehe `licenses/noto-emoji-APACHE-2.0.txt`)

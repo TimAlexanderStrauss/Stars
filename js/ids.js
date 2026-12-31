@@ -2,9 +2,9 @@
 //   leicht-12, tag-2026-12-28, bahn.leicht-12, bahn.tag-2026-12-28
 
 export const LEVELS = ['leicht', 'mittel', 'schwer', 'experte'];
-export const GAME_KEYS = ['stern', 'tagnacht', 'bahn', 'bild'];
+export const GAME_KEYS = ['stern', 'tagnacht', 'bahn', 'bild', 'fracht'];
 
-const PATTERN = /^(?:(tagnacht|bahn|bild)\.)?(?:(tag)-(\d{4}-\d\d-\d\d)|(leicht|mittel|schwer|experte)-(\d{1,5}))$/;
+const PATTERN = /^(?:(tagnacht|bahn|bild|fracht)\.)?(?:(tag)-(\d{4}-\d\d-\d\d)|(leicht|mittel|schwer|experte)-(\d{1,5}))$/;
 
 /** { game, kind: 'tag' | Stufe, value } oder null */
 export function parseId(id) {

@@ -95,6 +95,7 @@ test('Kennungen führen eindeutig zu Spiel, Stufe und Adresse', () => {
     ['tag-2026-12-28', '#/tag/2026-12-28'],
     ['bahn.leicht-12', '#/bahn/leicht/12'],
     ['bild.tag-2026-12-28', '#/bild/tag/2026-12-28'],
+    ['fracht.experte-7', '#/fracht/experte/7'],
   ]) {
     const { game, kind, value } = parseId(id);
     assert.equal(makeId(game, kind, value), id);
@@ -119,6 +120,25 @@ test('neue Spiele: Zwischenstände und Lösungen überstehen Sichern und Laden',
   assert.deepEqual([...store.loadProgress('tagnacht.experte').solved], [3]);
   assert.deepEqual([...store.loadProgress('experte').solved], []);
   assert.deepEqual(store.results(), { 'tagnacht.experte-3': [80, 0], 'bild.tag-2026-12-28': [70, 0] });
+});
+
+test('Frachtraum: Zwischenstand und kleinste Zugzahl bleiben erhalten', () => {
+  memory.clear();
+  const half = { board: '03AKBx-_', undo: ['02AKBx-A'], seconds: 12, hints: 0, at: 7 };
+  put('game.fracht.leicht-1', half);
+  put('game.fracht.leicht-2', { stars: 1, seconds: 80, hints: 0, first: [80, 0], moves: 6, at: 8 });
+  put('game.fracht.leicht-3', { board: '03<b>', seconds: 1 });
+  put('game.bahn.leicht-1', { board: '1'.repeat(60), undo: ['0'.repeat(60)], seconds: 1, hints: 0, at: 1 });
+  const file = store.exportAll(false);
+  assert.equal(JSON.parse(file).data['game.bahn.leicht-1'].undo, undefined);
+  memory.clear();
+  put('game.fracht.leicht-2', { stars: 1, seconds: 20, hints: 0, first: [20, 0], moves: 4, at: 20 });
+  assert.equal(store.importAll(file), true);
+  assert.equal(store.loadGame('fracht.leicht-1').board, half.board);
+  assert.deepEqual(store.loadGame('fracht.leicht-1').undo, half.undo);
+  assert.equal(store.loadGame('fracht.leicht-2').moves, 4);
+  assert.deepEqual(store.loadGame('fracht.leicht-2').first, [80, 0]);
+  assert.equal(store.loadGame('fracht.leicht-3'), null);
 });
 
 test('neue Spiele: fremde Inhalte werden verworfen', () => {

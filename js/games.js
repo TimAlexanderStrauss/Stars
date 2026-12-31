@@ -5,6 +5,7 @@ import * as star from './games/star-play.js';
 import * as daynight from './games/daynight-play.js';
 import * as orbit from './games/orbit-play.js';
 import * as picture from './games/picture-play.js';
+import * as cargo from './games/cargo-play.js';
 
 const fig = (svg, caption) => `<figure>${svg}<figcaption>${caption}</figcaption></figure>`;
 
@@ -129,9 +130,41 @@ export const GAMES = [
         ${fig(picture.figure('3', '###xxxxx'), 'Ist am Rand ein Feld gefüllt, fängt der Block dort an. Danach ist die Reihe fertig.')}
       </div>`,
   },
+  {
+    key: 'fracht',
+    name: 'Frachtraum',
+    goal: 'Schieben, fallen lassen, alle Kisten verstauen',
+    Play: cargo.CargoPlay,
+    library: cargo.library,
+    mini: cargo.mini,
+    levels: {
+      leicht: '3 bis 4 Züge',
+      mittel: '5 bis 7 Züge',
+      schwer: '8 bis 10 Züge',
+      experte: '11 bis 14 Züge',
+    },
+    help: `
+      <p>Bringe alle Kisten <b>unter die Ladelinie</b>. Du kannst sie nur <b>nach links und rechts</b> schieben, nie nach oben. Ist darunter frei, fallen sie von selbst.</p>
+      <h3>Bedienung</h3>
+      <ul>
+        <li>Zieh eine Kiste zur Seite. Egal wie weit, das ist ein Zug.</li>
+        <li>„Zurück“ nimmt einen Zug zurück, so oft du willst. „Neustart“ stellt alles auf Anfang.</li>
+        <li>Leuchtet das Lämpchen einer Kiste, liegt sie ganz unter der Linie.</li>
+        <li>„Optimal“ sagt, wie viele Züge mindestens nötig sind. Gelöst ist es auch mit mehr.</li>
+        <li class="keys">Tastatur: <kbd>Tab</kbd> wählt eine Kiste, Pfeile schieben sie, <kbd>Strg</kbd>+<kbd>Z</kbd> zurück.</li>
+      </ul>
+      <h3>Drei Dinge, die man wissen muss</h3>
+      <div class="tricks">
+        ${fig(cargo.figure(4, 4, 2, [[0, 2, 2, 1], [0, 0, 2, 2], [2, 0, 2, 1], [2, 1, 2, 1, 'ghost']], [[1, 2.5, 3, 2.5], [3, 2.5, 3, 1.4]]), 'Über dem freien Platz fällt die Kiste sofort. Über ein Loch hinweg schieben geht nicht.')}
+        ${fig(cargo.figure(4, 4, 2, [[0, 0, 2, 1], [0, 1, 1, 2], [0, 0, 1, 2, 'ghost']], [[1, 0.5, 3, 0.5], [0.5, 1.9, 0.5, 0.9]]), 'Jede Kiste bewegt sich allein. Was obendrauf liegt, wandert nicht mit, sondern fällt herunter.')}
+        ${fig(cargo.figure(4, 4, 2, [[0, 0, 1, 2], [1, 0, 1, 1], [1, 1, 1, 2], [2, 0, 1, 1, 'ghost']], [[1.5, 0.5, 2.5, 0.5]]), 'Fällt unterwegs eine andere Kiste, ist dein Zug zu Ende. Willst du weiterschieben, ist das der nächste.')}
+      </div>`,
+    helpEnd: `
+      <p>Kisten kommen nie wieder hoch, darum führt manche Reihenfolge in eine Sackgasse. <b>Prüfen</b> sagt dir, ob es noch aufgeht, und zählt wie ein Tipp. <b>Tipp</b> zeigt den nächsten Zug auf dem kürzesten Weg. Steckst du fest, bringen dich beide dorthin zurück, wo es noch ging.</p>`,
+  },
 ];
 
 // Auf der Startseite geht es vom Weltraum hinunter zum Horizont.
-export const SKY = ['stern', 'bahn', 'bild', 'tagnacht'].map((key) => GAMES.find((g) => g.key === key));
+export const SKY = ['stern', 'bahn', 'bild', 'tagnacht', 'fracht'].map((key) => GAMES.find((g) => g.key === key));
 
 export const gameOf = (key) => GAMES.find((g) => g.key === key);

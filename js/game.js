@@ -1,7 +1,8 @@
 // Rahmen für jedes Rätsel: Uhr, Speichern, Zurück und Vor, Tipp, Abschluss.
 // Was auf dem Brett passiert, regelt das jeweilige Spiel (js/games/*-play.js):
 //
-//   tools            [{ id, html }] Werkzeuge, das erste ist vorausgewählt
+//   tools            [{ id, html }] Werkzeuge, das erste ist vorausgewählt; ohne Werkzeuge
+//                    steht dort gauge, ein kurzer Stand als HTML
 //   mount(element)   baut das Brett auf
 //   pack(), load(s)  Zustand als Text, für Spielstand und Zurück
 //   clear()          leeres Brett
@@ -18,6 +19,13 @@
 //   tune             [Töne, Abstand] der Melodie dazu
 //   record           was als „gelöst“ gespeichert wird
 //   winNote          Zeile unter der Zeit, darf leer sein
+//
+// Nur wo es anders läuft als sonst:
+//   check()          ersetzt mistakes() und erase(): ein Tipp, wenn etwas nicht stimmt, sonst null
+//   history          so viele Schritte merkt sich „Zurück“
+//   moves            Zahl der Züge; die kleinste bis zur Lösung wird gespeichert
+//   resetLabel, resetIcon, resetNote, emptyNote, fineNote   eigene Texte für „Leeren“ und „Prüfen“
+// Ein Tipp mit back: n nimmt n Züge zurück, statt etwas einzutragen.
 
 import { LEVEL_NAMES } from './library.js';
 import { progressName } from './ids.js';
@@ -29,7 +37,7 @@ import { loadGame, loadProgress, saveGame, saveProgress, settings } from './stor
 import { dateText, formatTime, icon, tips } from './text.js';
 import { paint } from './world.js';
 
-const HISTORY = 80;
+const HISTORY = 80; // so viele Schritte merkt sich „Zurück“, wenn das Spiel nichts anderes sagt
 const view = document.getElementById('view');
 
 export class Game {
@@ -49,6 +57,7 @@ export class Game {
     this.wasSolved = !!saved?.stars;
     this.first = saved?.first || (saved?.stars && !saved.board ? [saved.seconds, saved.hints] : undefined);
     this.at = saved?.at || 0;
+    this.moves = saved?.moves;
     const fits = saved?.board?.length === this.play.pack().length;
     if (fits) {
       this.play.load(saved.board);
@@ -79,9 +88,10 @@ export class Game {
     // Einmal gelöst bleibt gelöst, auch während man es erneut spielt.
     if (this.done || this.wasSolved) record.stars = this.play.record;
     if (this.first) record.first = this.first;
+    if (this.moves) record.moves = this.moves;
     if (!this.done) {
       record.board = this.play.pack();
-      record.undo = this.undoStack.slice(-HISTORY);
+      record.undo = this.undoStack.slice(-(this.play.history || HISTORY));
     }
     const ok = saveGame(this.id, record);
     if (!ok && !this.warned) {
@@ -120,15 +130,19 @@ export class Game {
       <div class="board"></div>
       <div class="panel">
         <div class="tools">
-          <div class="modes" role="radiogroup" aria-label="Werkzeug" style="--count:${play.tools.length}">
+          ${
+            play.tools.length
+              ? `<div class="modes" role="radiogroup" aria-label="Werkzeug" style="--count:${play.tools.length}">
             ${play.tools.map((t) => `<button role="radio" data-tool="${t.id}">${t.html}</button>`).join('')}
-          </div>
+          </div>`
+              : '<div class="gauge"></div>'
+          }
           <div class="actions">
             <button data-do="undo">${icon('undo')}<span>Zurück</span></button>
             <button data-do="redo">${icon('redo')}<span>Vor</span></button>
             <button data-do="tip">${icon('hint')}<span>Tipp</span></button>
             <button data-do="check">${icon('check')}<span>Prüfen</span></button>
-            <button data-do="reset">${icon('reset')}<span>Leeren</span></button>
+            <button data-do="reset">${icon(play.resetIcon || 'reset')}<span>${play.resetLabel || 'Leeren'}</span></button>
           </div>
         </div>
         <div class="message" aria-live="polite"></div>
@@ -141,7 +155,7 @@ export class Game {
       if (b?.dataset.tool) this.setTool(b.dataset.tool);
       else if (b) this[b.dataset.do]();
     });
-    view.querySelector('.modes').addEventListener('keydown', (e) => {
+    view.querySelector('.modes')?.addEventListener('keydown', (e) => {
       const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (!step) return;
       e.preventDefault();
@@ -149,7 +163,7 @@ export class Game {
       this.setTool(ids[(ids.indexOf(this.tool) + step + ids.length) % ids.length]);
       view.querySelector(`[data-tool="${this.tool}"]`).focus();
     });
-    this.setTool(play.tools[0].id);
+    if (play.tools.length) this.setTool(play.tools[0].id);
     this.showTime();
     this.draw();
     if (this.done) this.showWin(false);
@@ -184,7 +198,7 @@ export class Game {
     if (this.before === undefined) return;
     if (this.play.pack() !== this.before) {
       this.undoStack.push(this.before);
-      if (this.undoStack.length > HISTORY) this.undoStack.shift();
+      if (this.undoStack.length > (this.play.history || HISTORY)) this.undoStack.shift();
       this.redoStack = [];
       this.changed();
     }
@@ -192,7 +206,7 @@ export class Game {
   }
 
   travel(from, to) {
-    if (this.done || !from.length) return;
+    if (this.done || !from.length || this.before !== undefined) return; // nicht mitten im Strich
     feel('undo');
     to.push(this.play.pack());
     this.play.load(from.pop());
@@ -222,7 +236,7 @@ export class Game {
     this.play.clear();
     this.commit();
     this.draw();
-    if (this.undoStack.length) this.say('Feld geleert. Mit „Zurück“ holst du den Stand wieder.');
+    if (this.undoStack.length) this.say(this.play.resetNote || 'Feld geleert. Mit „Zurück“ holst du den Stand wieder.');
   }
 
   tip() {
@@ -241,22 +255,23 @@ export class Game {
     if (this.done) return;
     this.clearHint();
     if (!this.play.touched) {
-      this.say('Noch liegt nichts auf dem Brett.');
+      this.say(this.play.emptyNote || 'Noch liegt nichts auf dem Brett.');
       this.draw();
       return;
     }
     const now = this.play.pack();
     if (this.checked !== now) this.hints++; // dieselbe Stellung zählt nur einmal
     this.checked = now;
-    const wrong = this.play.mistakes();
-    if (!wrong.length) {
+    const problem = this.play.check?.();
+    const wrong = this.play.check ? [] : this.play.mistakes();
+    if (!problem && !wrong.length) {
       feel('good');
-      this.say('Bis hierhin stimmt alles.');
+      this.say(this.play.fineNote || 'Bis hierhin stimmt alles.');
       this.draw();
       return;
     }
     feel('bad');
-    this.showHint({
+    this.showHint(problem || {
       text: wrong.length === 1 ? 'An einer Stelle stimmt etwas nicht.' : `An ${wrong.length} Stellen stimmt etwas nicht.`,
       wrong: true,
       action: 'Fehler löschen',
@@ -284,7 +299,11 @@ export class Game {
       this.draw();
     };
     this.message.querySelector('[data-apply]').onclick = () => {
-      const { apply } = this.hintShown;
+      const { apply, back } = this.hintShown;
+      if (back) {
+        for (let k = 0; k < back; k++) this.undo();
+        return;
+      }
       this.begin();
       apply();
       this.commit();
@@ -319,6 +338,7 @@ export class Game {
   finish() {
     this.done = true;
     this.first ??= [this.seconds, this.hints];
+    if (this.play.moves) this.moves = Math.min(this.moves || Infinity, this.play.moves);
     this.play.finish();
     this.save();
     if (!this.date) {
@@ -363,7 +383,7 @@ export class Game {
     Object.assign(this, { seen: now, complete, faults });
     const live = this.live;
     if (this.before === undefined) this.live = false;
-    if (!live || this.done || now === old) return;
+    if (!live || this.done || now === old || !play.feels) return;
     const spots = [...now].flatMap((ch, at) => (ch !== old[at] ? [at] : []));
     const kinds = spots.map((at) => play.feels[now[at]]);
     const kind = kinds.find((k) => k !== 'erase') || 'erase';
@@ -384,6 +404,7 @@ export class Game {
   draw() {
     const state = this.play.draw({ hint: this.hintShown });
     this.respond(state);
+    if (this.play.gauge) view.querySelector('.gauge').innerHTML = this.play.gauge;
     view.querySelector('[data-do="undo"]').disabled = !this.undoStack.length;
     view.querySelector('[data-do="redo"]').disabled = !this.redoStack.length;
   }

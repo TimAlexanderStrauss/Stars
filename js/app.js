@@ -48,7 +48,7 @@ function band(def) {
     </section>`;
 }
 
-/** Vier kleine Sterne: so viele Rätsel von heute sind schon gelöst. */
+/** Je Spiel ein kleiner Stern: so viele Rätsel von heute sind schon gelöst. */
 function todayStars() {
   const solved = SKY.filter((def) => loadGame(todayId(def))?.stars).length;
   return `<span class="tally" role="img" aria-label="${solved} von ${SKY.length} Rätseln von heute gelöst">${SKY.map(
@@ -187,7 +187,7 @@ function homePage() {
       ${resumeRow()}
     </div>
     ${SKY.map(band).join('')}
-    <footer>Privates Fanprojekt, angeregt durch die Rätsel von Inkwell Games. Keine Verbindung zu Inkwell Games: Rätsel, Namen und Zeichnungen sind eigene. Bildmotive im Fernrohr nach Noto Emoji von Google (Apache-Lizenz 2.0).</footer>`;
+    <footer>Privates Fanprojekt, angeregt durch die Rätsel von Inkwell Games und das Schieberätsel Kestli von Johannes Kestler (Süddeutsche Zeitung). Keine Verbindung zu ihnen: Rätsel, Namen und Zeichnungen sind eigene. Bildmotive im Fernrohr nach Noto Emoji von Google (Apache-Lizenz 2.0).</footer>`;
 }
 
 function hubPage(def) {
@@ -396,7 +396,7 @@ function renderHelp() {
   help.innerHTML = `
     <h2 id="help-title">${def.name}: So geht’s</h2>
     ${def.help}
-    <p>Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung. <b>Prüfen</b> sagt dir, ob bis hierhin alles stimmt, und zählt wie ein Tipp.</p>
+    ${def.helpEnd || `<p>Jedes Rätsel hat genau eine Lösung und geht ohne Raten auf. Kommst du nicht weiter, zeigt dir <b>Tipp</b> den einfachsten nächsten Schritt mit Begründung. <b>Prüfen</b> sagt dir, ob bis hierhin alles stimmt, und zählt wie ein Tipp.</p>`}
     <form method="dialog"><button class="primary">Alles klar</button></form>`;
 }
 

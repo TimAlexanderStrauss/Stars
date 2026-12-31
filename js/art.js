@@ -71,6 +71,25 @@ const daynight = `
   </g>
   ${small(186, 40, 0.8)}${small(192, 108, 0.55)}${small(168, 146, 0.45)}`;
 
-const PICTURES = { stern: star, bahn: orbit, bild: scope, tagnacht: daynight };
+const crate = (x, y, w, h, fill, shade, face = '#16123f') => `
+  <g transform="translate(${x} ${y})"><rect width="${w}" height="${h}" rx="5" fill="${fill}"/><path d="M0 ${h - 9}H${w}V${h - 5}Q${w} ${h} ${w - 5} ${h}H5Q0 ${h} 0 ${h - 5}z" fill="${shade}"/>
+    <g transform="translate(${w / 2} ${h / 2 - 3})"><circle cx="-6" r="2.4" fill="${face}"/><circle cx="6" r="2.4" fill="${face}"/><path d="M-4 5Q0 9 4 5" fill="none" stroke="${face}" stroke-width="2.4" stroke-linecap="round"/></g></g>`;
+
+/** Rakete mit offener Ladeluke, eine Kiste fällt gerade hinein */
+const cargo = `
+  <g transform="translate(6 0)">
+    <path d="M78 92Q54 104 52 142L82 130zM158 92Q182 104 184 142L154 130z" fill="#ff5a3d"/><path d="M158 92Q182 104 184 142L170 136Q168 112 154 104z" fill="#d9304a"/>
+    <path d="M100 138H136L128 158H108z" fill="#16123f"/>
+    <path d="M118 2C88 26 74 62 76 104Q78 128 88 142H148Q158 128 160 104C162 62 148 26 118 2z" fill="#fff"/>
+    <path d="M118 2C148 26 162 62 160 104Q158 128 148 142H134Q146 122 146 98C146 58 136 26 118 2z" fill="#d5d2f3"/>
+    <path d="M118 2C106 12 97 23 90 37H146C139 23 130 12 118 2z" fill="#ff5a3d"/><path d="M118 2C130 12 139 23 146 37H134Q130 18 118 2z" fill="#d9304a"/>
+    <rect x="86" y="52" width="64" height="80" rx="9" fill="#2c2a94"/><path d="M86 88H150" stroke="#ffdc2e" stroke-width="3" stroke-dasharray="5 5"/>
+    ${crate(90, 94, 34, 34, '#4fcfd0', '#1f9aa3')}${crate(126, 111, 20, 17, '#ffdc2e', '#ffb300')}${crate(124, 60, 22, 34, '#ff9cc3', '#e8608f')}
+  </g>
+  <path d="M40 40V52M54 34V46M26 34V46" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+  <g transform="rotate(-9 40 74)">${crate(18, 56, 44, 34, '#ff8a5e', '#d9503a')}</g>
+  ${small(192, 34, 0.8)}${small(30, 134, 0.5)}`;
+
+const PICTURES = { stern: star, bahn: orbit, bild: scope, tagnacht: daynight, fracht: cargo };
 
 export const art = (key) => `<svg class="art" viewBox="0 0 200 160" aria-hidden="true">${PICTURES[key]}</svg>`;

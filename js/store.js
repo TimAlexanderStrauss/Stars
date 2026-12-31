@@ -39,6 +39,7 @@ export const saveSettings = () => write('settings', settings);
  * Ein Spielstand kann beides enthalten:
  *   stars         das Rätsel wurde (irgendwann) gelöst; im Sternspiel stehen hier die Sterne, sonst 1
  *   first         Zeit und Tipps der ersten Lösung, zählt im Vergleich mit Freunden
+ *   moves         kleinste Zahl an Zügen bis zur Lösung, nur im Frachtraum
  *   board, undo   ein Zwischenstand, auch beim erneuten Spielen
  *   at            letzter Zug; entscheidet, welches Gerät den neueren Stand hat
  */
@@ -138,6 +139,7 @@ const BOARDS = {
   tagnacht: /^(?:[012]{36}|[012]{49}|[012]{64}|[012]{81})$/,
   bahn: /^(?:[012]{60}|[012]{84}|[012]{112}|[012]{144})$/,
   bild: /^(?:[012]{64}|[012]{100}|[012]{144}|[012]{225})$/,
+  fracht: /^[0-9a-z]{2}[\w-]{4,9}$/,
 };
 
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
@@ -153,6 +155,7 @@ function cleanGame(id, g) {
       : g?.stars === 1;
   if (okStars) {
     out.stars = g.stars;
+    if (count(g.moves)) out.moves = g.moves;
     if (Array.isArray(g.first) && g.first.length === 2) out.first = g.first.map(count);
   }
   if (board.test(g?.board)) {
@@ -176,6 +179,7 @@ export function mergeGame(a, b) {
   const out = { ...newer };
   if (a.stars) {
     out.first = older.first || newer.first || [older.seconds, older.hints];
+    if (a.moves || b.moves) out.moves = Math.min(a.moves || Infinity, b.moves || Infinity);
   } else if (a.at === b.at) {
     out.seconds = Math.max(a.seconds, b.seconds);
   }
@@ -201,7 +205,8 @@ export function exportAll(withUndo = true) {
     if (gameId(name)) {
       const game = cleanGame(gameId(name), read(name, null));
       if (!game) continue;
-      if (!withUndo) delete game.undo;
+      // Im Frachtraum führt oft nur „Zurück“ weiter. Der Verlauf ist kurz, darum kommt er immer mit.
+      if (!withUndo && parseId(gameId(name)).game !== 'fracht') delete game.undo;
       data[name] = game;
     } else if (PROGRESS.has(name)) {
       data[name] = cleanProgress(read(name, null));

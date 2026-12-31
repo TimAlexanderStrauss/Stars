@@ -57,6 +57,11 @@ const SOUNDS = {
   mark: (step) => tone(note(440, step), 0.08, { gain: 0.09 }),
   fill: (step) => tone(note(392, step), 0.09, { gain: 0.16, to: note(440, step) }),
   fill2: (step) => tone(note(262, step), 0.1, { gain: 0.18, to: note(294, step) }),
+  slide: (step) => tone(note(196, step), 0.05, { gain: 0.09, type: 'triangle' }),
+  land() {
+    tone(130, 0.14, { gain: 0.3, to: 62 });
+    tone(420, 0.03, { gain: 0.05, type: 'triangle', to: 200 });
+  },
   track: (step) => tone(note(294, step), 0.11, { gain: 0.15, type: 'triangle' }),
   star() {
     bell(659);
@@ -67,7 +72,7 @@ const SOUNDS = {
   good: () => [523, 784].forEach((f, k) => bell(f, k * 0.09, 0.12)),
   undo: () => tone(300, 0.08, { gain: 0.1, to: 400 }),
 };
-const BUZZ = { star: 14, bad: [20, 40, 20], line: 18, cross: 6, fill: 6, fill2: 6, track: 5, erase: 4 };
+const BUZZ = { star: 14, bad: [20, 40, 20], line: 18, cross: 6, fill: 6, fill2: 6, track: 5, slide: 4, land: 12, erase: 4 };
 
 export function feel(name, step = 0) {
   if (!settings.sound) return;
