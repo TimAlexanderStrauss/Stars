@@ -38,7 +38,7 @@ export const saveSettings = () => write('settings', settings);
 /**
  * Ein Spielstand kann beides enthalten:
  *   stars         das Rätsel wurde (irgendwann) gelöst; im Sternspiel stehen hier die Sterne, sonst 1
- *   first         Zeit und Tipps der ersten Lösung, zählt im Vergleich mit Freunden
+ *   first         Zeit und Tipps der ersten Lösung, im Frachtraum auch die Züge; zählt im Vergleich mit Freunden
  *   moves         kleinste Zahl an Zügen bis zur Lösung, nur im Frachtraum
  *   board, undo   ein Zwischenstand, auch beim erneuten Spielen
  *   at            letzter Zug; entscheidet, welches Gerät den neueren Stand hat
@@ -71,12 +71,19 @@ function allGames() {
 
 const byName = ([a], [b]) => (a < b ? -1 : 1);
 
-/** Alle gelösten Rätsel: { 'tag-2026-12-28': [Sekunden, Tipps], 'leicht-12': … } */
+function firstTry({ first, seconds, hints, moves }) {
+  const [time, tips, known] = first || [seconds, hints];
+  // Die ersten Lösungen im Frachtraum kannten die Züge noch nicht. Nur einmal gespielt, sind es die gespeicherten.
+  const count = known || (time === seconds && moves);
+  return count ? [time, tips, count] : [time, tips];
+}
+
+/** Alle gelösten Rätsel: { 'tag-2026-12-28': [Sekunden, Tipps], 'fracht.leicht-12': [Sekunden, Tipps, Züge], … } */
 export function results() {
   return Object.fromEntries(
     allGames()
       .filter(([id, game]) => game?.stars && parseId(id))
-      .map(([id, game]) => [id, game.first || [game.seconds, game.hints]])
+      .map(([id, game]) => [id, firstTry(game)])
       .sort(byName)
       .slice(-7000)
   );
@@ -88,7 +95,7 @@ export function cleanResults(text) {
     return Object.fromEntries(
       Object.entries(JSON.parse(text))
         .filter(([id, value]) => parseId(id) && Array.isArray(value))
-        .map(([id, value]) => [id, [count(value[0]), count(value[1])]])
+        .map(([id, value]) => [id, [count(value[0]), count(value[1]), ...(count(value[2]) ? [value[2]] : [])]])
     );
   } catch {
     return {};
@@ -156,7 +163,7 @@ function cleanGame(id, g) {
   if (okStars) {
     out.stars = g.stars;
     if (count(g.moves)) out.moves = g.moves;
-    if (Array.isArray(g.first) && g.first.length === 2) out.first = g.first.map(count);
+    if (Array.isArray(g.first) && (g.first.length === 2 || g.first.length === 3)) out.first = g.first.map(count);
   }
   if (board.test(g?.board)) {
     out.board = g.board;

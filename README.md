@@ -32,7 +32,7 @@ Optional, über Firebase (kostenloser Tarif). Anmelden geht mit Google oder mit 
 
 - Gespeichert wird immer zuerst auf dem Gerät. Im Konto liegt eine Kopie, beim Abgleich werden beide Stände zusammengeführt.
 - Freunde finden sich über einen Code mit 8 Zeichen oder einen Einladungslink. Die Anfrage muss angenommen werden. Danach sehen beide Spitzname und Zeiten des anderen, nicht den Spielstand und nicht die E-Mail.
-- Es zählt der erste Versuch pro Rätsel, ohne Tipps schlägt mit Tipps. Die Zeiten meldet jedes Gerät selbst, sie sind also nicht fälschungssicher.
+- Es zählt der erste Versuch pro Rätsel, ohne Tipps schlägt mit Tipps. Im „Frachtraum“ entscheiden danach die Züge und erst dann die Zeit. Die Zeiten meldet jedes Gerät selbst, sie sind also nicht fälschungssicher.
 - Das Konto lässt sich im Spiel samt allen Online-Daten löschen.
 
 Einrichten:
@@ -57,7 +57,7 @@ Außer im „Frachtraum“ hat jedes Rätsel genau eine Lösung und geht ohne Ra
 
 „Tag & Nacht“ und „Umlaufbahn“ wachsen von 6 × 6 bis 9 × 9 Felder und brauchen dabei immer mehr Gedankenketten (`levelFits` in `tools/*-maker.mjs`). „Fernrohr“ wächst von 8 × 8 bis 15 × 15 und geht immer Reihe für Reihe auf.
 
-Im „Frachtraum“ zählt, wie viele Züge die kürzeste Lösung braucht: leicht 3 bis 4, mittel 5 bis 7, schwer 8 bis 10, Experte 11 bis 14. Dazu gibt es Mindestwerte für die Zahl der möglichen Stellungen und den Anteil der Sackgassen (`LEVELS` in `tools/cargo-maker.mjs`). Tipps und „Prüfen“ rechnen alle erreichbaren Stellungen durch. Sie erkennen darum jede Sackgasse und führen dorthin zurück, wo es noch aufging.
+Im „Frachtraum“ sagt die Zahl der Züge allein wenig. Darum sucht ein gedachter Spieler die Lösung (`tools/cargo-effort.mjs`): Er probiert zuerst, was nach Fortschritt aussieht, und gezählt wird, wie viele Stellungen er durchdenkt. Leicht heißt etwa 4 bis 30, mittel bis 180, schwer bis 830, Experte darüber (`LEVELS` in `tools/cargo-maker.mjs`). Das ist ein Modell und nicht an echten Spielzeiten geeicht. Tipps und „Prüfen“ rechnen alle erreichbaren Stellungen durch. Sie erkennen darum jede Sackgasse und führen dorthin zurück, wo es noch aufging.
 
 ## Vorrat
 

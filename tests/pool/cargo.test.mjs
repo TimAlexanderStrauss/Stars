@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bestMove, decode, encode, isLegal, isSolved, mirror, moves, settle, shift, survey } from '../../js/games/cargo.js';
 import pool from '../../js/games/cargo-pool.js';
-import { levelFits } from '../../tools/cargo-maker.mjs';
+import { effort } from '../../tools/cargo-effort.mjs';
+import { LEVELS, levelFits } from '../../tools/cargo-maker.mjs';
 
 /**
  * Kürzeste Lösung, unabhängig von cargo.js berechnet: ein Raster aus Feldern, in dem
@@ -98,6 +99,14 @@ for (const [level, list] of Object.entries(pool)) {
     });
   });
 }
+
+test('Frachtraum: Die Stufen überschneiden sich im Aufwand nicht', () => {
+  const list = Object.values(LEVELS);
+  for (let k = 1; k < list.length; k++) assert.equal(list[k].effort[0], list[k - 1].effort[1]);
+  // Ein einziger naheliegender Zug: Mehr als die Ausgangsstellung muss man nicht durchdenken.
+  const easy = { w: 2, goal: 1, boxes: [{ w: 1, h: 1 }, { w: 1, h: 1 }], start: [0, 2] };
+  assert.equal(effort(easy), 0);
+});
 
 test('Frachtraum: Schieben, Fallen und das Ende eines Zugs', () => {
   const make = (w, boxes, start) => ({ w, goal: 2, rows: 9, boxes: boxes.map(([bw, bh]) => ({ w: bw, h: bh })), start });

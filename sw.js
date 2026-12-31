@@ -1,7 +1,7 @@
 // Macht das Spiel offline spielbar. Online kommt immer die neueste Fassung,
 // ohne Netz die zuletzt geladene.
 
-const CACHE = 'stars-7';
+const CACHE = 'stars-8';
 const FILES = [
   './', 'css/style.css', 'fonts/bagel.woff2', 'fonts/figtree.woff2', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   ...[

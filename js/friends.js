@@ -1,4 +1,4 @@
-// Vergleich mit Freunden: Zeiten je Tag und je Rätsel.
+// Vergleich mit Freunden: Zeiten je Tag und je Rätsel, im Frachtraum auch Züge.
 
 import { LEVELS, hrefOf, makeId, parseId } from './ids.js';
 import { LEVEL_NAMES, fromKey, toKey } from './library.js';
@@ -7,13 +7,18 @@ import { loadFriends, results } from './store.js';
 import { dateText, escape, formatTime, tips } from './text.js';
 
 const friends = () => (online.signedIn() ? loadFriends().filter((f) => f.state === 'friend') : []);
-const score = ([seconds, hints]) => seconds + hints * 1e6; // ohne Tipps schlägt mit Tipps
 
-/** Eine Zelle mit Zeit und Tipps; best hebt die bessere hervor. */
+/** Kleiner ist besser: erst ohne Tipps, dann mit weniger Zügen, dann schneller. Ohne Zugzahl steht man hinten. */
+export const score = ([seconds, hints, moves = 9999]) => seconds + moves * 1e6 + hints * 1e11;
+const inMoves = (n) => `${n} ${n === 1 ? 'Zug' : 'Züge'}`;
+
+/** Eine Zelle mit Zeit und Tipps, im Frachtraum stehen die Züge vorn; best hebt die bessere hervor. */
 function timeCell(result, best) {
   if (!result) return '<td><span aria-label="nicht gelöst">–</span></td>';
   const time = formatTime(result[0]);
-  return `<td>${best ? `<b>${time}</b><span class="sr">, am besten</span>` : time}${result[1] ? `<small>${tips(result[1])}</small>` : ''}</td>`;
+  const main = result[2] || time;
+  const more = result[2] ? `<small>${inMoves(result[2]).split(' ')[1]}</small><small>${time}</small>` : '';
+  return `<td>${best ? `<b>${main}</b><span class="sr">, am besten</span>` : main}${more}${result[1] ? `<small>${tips(result[1])}</small>` : ''}</td>`;
 }
 
 /** Zeiten der Woche in einem Spiel, Spalte für Spalte unter den Tagen. */
@@ -39,7 +44,7 @@ export function rivals(id) {
     .sort((a, b) => score(a.result) - score(b.result));
 }
 
-export const inWords = ([seconds, hints]) => `${formatTime(seconds)}${hints ? ` mit ${tips(hints)}` : ''}`;
+export const inWords = ([seconds, hints, moves]) => `${moves ? `${inMoves(moves)} in ` : ''}${formatTime(seconds)}${hints ? ` mit ${tips(hints)}` : ''}`;
 
 export function rivalList(id) {
   const mine = results()[id];
@@ -94,7 +99,7 @@ export function comparison(uid, games) {
       sum.both
         ? `${sum.both === 1 ? 'Ein Rätsel habt' : `${sum.both} Rätsel habt`} ihr beide gelöst. Du warst ${sum.wins}‑mal besser, ${name} ${sum.losses}‑mal.`
         : 'Ihr habt noch kein gemeinsames Rätsel gelöst.'
-    } Es zählt der erste Versuch, ohne Tipps schlägt mit Tipps.</p>
+    } Es zählt der erste Versuch, ohne Tipps schlägt mit Tipps. Im Frachtraum entscheiden danach die Züge und erst dann die Zeit.</p>
     ${parts.join('') || '<p class="fine">Hier stehen eure Zeiten, sobald einer von euch ein Rätsel löst.</p>'}
     <form method="dialog"><button class="primary">Fertig</button></form>`;
 }

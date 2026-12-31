@@ -368,9 +368,7 @@ document.addEventListener('keydown', (e) => {
 
 // Beim Wechsel in eine andere App oder Schließen sofort sichern. iOS beendet
 // Seiten im Hintergrund ohne weitere Ankündigung.
-const saveNow = () => {
-  if (game && !game.done && game.touched()) game.save();
-};
+const saveNow = () => game?.keep();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     saveNow();

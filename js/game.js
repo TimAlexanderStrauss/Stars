@@ -76,7 +76,12 @@ export class Game {
 
   destroy() {
     clearInterval(this.timer);
-    if (!this.done && this.touched()) this.save();
+    this.keep();
+  }
+
+  /** Zwischendurch sichern, aber nie mitten in einem Strich: Der wird beim Loslassen gespeichert. */
+  keep() {
+    if (!this.done && this.before === undefined && this.touched()) this.save();
   }
 
   touched() {
@@ -104,7 +109,7 @@ export class Game {
     if (this.done || document.hidden || document.querySelector('dialog[open]')) return;
     this.seconds++;
     this.showTime();
-    if (this.seconds % 5 === 0 && this.touched()) this.save();
+    if (this.seconds % 5 === 0) this.keep();
   }
 
   showTime() {
@@ -337,7 +342,7 @@ export class Game {
 
   finish() {
     this.done = true;
-    this.first ??= [this.seconds, this.hints];
+    this.first ??= [this.seconds, this.hints, ...(this.play.moves ? [this.play.moves] : [])];
     if (this.play.moves) this.moves = Math.min(this.moves || Infinity, this.play.moves);
     this.play.finish();
     this.save();

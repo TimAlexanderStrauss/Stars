@@ -2,20 +2,21 @@
 // denselben Kisten, der Schritt für Schritt so verändert wird, dass er mehr Züge braucht.
 
 import { heightOf, survey } from '../js/games/cargo.js';
+import { effort } from './cargo-effort.mjs';
 import { pickOne, shuffled } from './generator.mjs';
 
 /**
- * holds   mögliche Laderäume: Breite, Höhe, Zahl der Kisten von–bis
+ * effort  so viel muss man durchdenken, siehe cargo-effort.mjs; das bestimmt die Stufe
  * best    kleinste Zahl an Zügen von–bis
- * states  Zahl der Stellungen von–bis: genug zum Verlaufen, aber auch ein Handy rechnet sie schnell durch
- * dead    so groß ist der Anteil der Sackgassen mindestens
+ * holds   mögliche Laderäume: Breite, Höhe, Zahl der Kisten von–bis
+ * states  so viele Stellungen darf es höchstens geben, damit auch ein Handy sie schnell durchrechnet
  * rows    höchster Stapel
  */
 export const LEVELS = {
-  leicht: { holds: [[4, 3, 5, 6], [3, 4, 4, 6]], best: [3, 4], states: [60, 2000], dead: 0.2, rows: 8 },
-  mittel: { holds: [[4, 3, 5, 7], [3, 5, 5, 7], [4, 4, 6, 7]], best: [5, 7], states: [250, 6000], dead: 0.4, rows: 9 },
-  schwer: { holds: [[4, 4, 6, 8], [4, 5, 7, 9], [5, 3, 6, 8]], best: [8, 10], states: [700, 14000], dead: 0.5, rows: 10 },
-  experte: { holds: [[4, 5, 7, 9], [5, 4, 7, 9], [4, 4, 7, 9]], best: [11, 14], states: [1500, 20000], dead: 0.5, rows: 11 },
+  leicht: { effort: [2, 5], best: [3, 5], holds: [[4, 3, 5, 6], [3, 4, 4, 6]], states: 3000, rows: 9 },
+  mittel: { effort: [5, 7.5], best: [4, 8], holds: [[4, 3, 5, 7], [3, 5, 5, 7], [4, 4, 6, 7]], states: 8000, rows: 9 },
+  schwer: { effort: [7.5, 9.7], best: [6, 11], holds: [[4, 4, 6, 8], [4, 5, 7, 9], [5, 3, 6, 8]], states: 16000, rows: 10 },
+  experte: { effort: [9.7, 13], best: [8, 14], holds: [[4, 5, 7, 9], [5, 4, 7, 9], [4, 4, 7, 9]], states: 20000, rows: 11 },
 };
 const SMALL = 2; // höchstens so viele Kisten mit nur einem Feld
 
@@ -51,16 +52,16 @@ function stack({ w, boxes }, order, columns) {
 }
 
 export function levelFits(level, puzzle, map) {
-  const { best, states, dead, rows } = LEVELS[level];
+  const { effort: work, best, states, rows } = LEVELS[level];
   const within = (v, [least, most]) => v >= least && v <= most;
   return (
     map.left(puzzle.start) === puzzle.best && within(puzzle.best, best) && within(puzzle.rows, [puzzle.goal + 2, rows]) &&
-    within(map.states.length, states) && map.dead / map.states.length >= dead
+    map.states.length <= states && within(effort(puzzle), work)
   );
 }
 
 export function makeCargo(level, rnd) {
-  const { holds, best: [least, most], states: [, limit], rows } = LEVELS[level];
+  const { holds, best: [least, most], states: limit, rows } = LEVELS[level];
   const [w, goal, few, many] = pickOne(holds, rnd);
   const { boxes, end } = pack(w, goal, rnd);
   if (boxes.length < few || boxes.length > many || boxes.filter((b) => b.w * b.h === 1).length > SMALL) return null;

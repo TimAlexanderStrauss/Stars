@@ -138,10 +138,10 @@ export const GAMES = [
     library: cargo.library,
     mini: cargo.mini,
     levels: {
-      leicht: '3 bis 4 Züge',
-      mittel: '5 bis 7 Züge',
-      schwer: '8 bis 10 Züge',
-      experte: '11 bis 14 Züge',
+      leicht: '3 bis 5 Züge, kaum Fallen',
+      mittel: '4 bis 8 Züge, erste Sackgassen',
+      schwer: '6 bis 11 Züge, gut versteckt',
+      experte: '8 bis 14 Züge, viele Irrwege',
     },
     help: `
       <p>Bringe alle Kisten <b>unter die Ladelinie</b>. Du kannst sie nur <b>nach links und rechts</b> schieben, nie nach oben. Ist darunter frei, fallen sie von selbst.</p>
@@ -150,7 +150,7 @@ export const GAMES = [
         <li>Zieh eine Kiste zur Seite. Egal wie weit, das ist ein Zug.</li>
         <li>„Zurück“ nimmt einen Zug zurück, so oft du willst. „Neustart“ stellt alles auf Anfang.</li>
         <li>Leuchtet das Lämpchen einer Kiste, liegt sie ganz unter der Linie.</li>
-        <li>„Optimal“ sagt, wie viele Züge mindestens nötig sind. Gelöst ist es auch mit mehr.</li>
+        <li>„Optimal“ sagt, wie viele Züge mindestens nötig sind. Gelöst ist es auch mit mehr. Im Vergleich mit Freunden gewinnen weniger Züge, bei Gleichstand die Zeit.</li>
         <li class="keys">Tastatur: <kbd>Tab</kbd> wählt eine Kiste, Pfeile schieben sie, <kbd>Strg</kbd>+<kbd>Z</kbd> zurück.</li>
       </ul>
       <h3>Drei Dinge, die man wissen muss</h3>

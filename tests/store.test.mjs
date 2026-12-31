@@ -141,6 +141,27 @@ test('Frachtraum: Zwischenstand und kleinste Zugzahl bleiben erhalten', () => {
   assert.equal(store.loadGame('fracht.leicht-3'), null);
 });
 
+test('Frachtraum: Züge des ersten Versuchs zählen im Vergleich', async () => {
+  memory.clear();
+  put('game.fracht.leicht-1', { stars: 1, seconds: 80, hints: 0, first: [80, 0, 7], moves: 4, at: 8 });
+  put('game.fracht.leicht-2', { stars: 1, seconds: 50, hints: 1, first: [50, 1], moves: 5, at: 8 });
+  put('game.fracht.leicht-3', { stars: 1, seconds: 20, hints: 0, first: [90, 0], moves: 3, at: 8 });
+  put('game.bahn.leicht-1', { stars: 1, seconds: 60, hints: 0, first: [60, 0], at: 8 });
+  const file = store.exportAll();
+  memory.clear();
+  store.importAll(file);
+  const all = store.results();
+  assert.deepEqual(all, { 'bahn.leicht-1': [60, 0], 'fracht.leicht-1': [80, 0, 7], 'fracht.leicht-2': [50, 1, 5], 'fracht.leicht-3': [90, 0] });
+  assert.deepEqual(store.cleanResults(JSON.stringify(all)), all);
+  assert.deepEqual(store.cleanResults('{"fracht.leicht-1":[5,0,"<b>"]}'), { 'fracht.leicht-1': [5, 0] });
+
+  globalThis.location ??= { origin: '', pathname: '/', hash: '' };
+  const { score } = await import('../js/friends.js');
+  const order = [[300, 0, 6], [20, 0, 7], [90, 0, 7], [5, 0], [5, 1, 6], [1, 2, 6]];
+  assert.deepEqual([...order].reverse().sort((a, b) => score(a) - score(b)), order);
+  assert.ok(score([59, 0]) < score([60, 0]) && score([9999, 0]) < score([1, 1]));
+});
+
 test('neue Spiele: fremde Inhalte werden verworfen', () => {
   memory.clear();
   const data = {
