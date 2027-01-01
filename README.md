@@ -55,7 +55,7 @@ Außer im „Frachtraum“ hat jedes Rätsel genau eine Lösung und geht ohne Ra
 | Schwer | 2 bis 5 kurze Widerspruchsketten |
 | Experte | 8 bis 16 Widerspruchsketten, teils länger |
 
-„Tag & Nacht“ und „Umlaufbahn“ wachsen von 6 × 6 bis 9 × 9 Felder und brauchen dabei immer mehr Gedankenketten (`levelFits` in `tools/*-maker.mjs`). „Fernrohr“ wächst von 8 × 8 bis 15 × 15 und geht immer Reihe für Reihe auf.
+„Tag & Nacht“ und „Umlaufbahn“ wachsen von 6 × 6 bis 9 × 9 Felder und brauchen dabei immer mehr Gedankenketten (`levelFits` in `tools/*-maker.mjs`). „Fernrohr“ wächst von 8 × 8 bis 15 × 15 und geht immer Reihe für Reihe auf. Weil die Größe allein wenig über die Schwierigkeit sagt, muss jedes Bild auch zum Suchaufwand seiner Stufe passen (`tools/picture-effort.mjs`).
 
 Im „Frachtraum“ sagt die Zahl der Züge allein wenig. Darum sucht ein gedachter Spieler die Lösung (`tools/cargo-effort.mjs`): Er probiert zuerst, was nach Fortschritt aussieht, und gezählt wird, wie viele Stellungen er durchdenkt. Leicht heißt etwa 4 bis 30, mittel bis 180, schwer bis 830, Experte darüber (`LEVELS` in `tools/cargo-maker.mjs`). Das ist ein Modell und nicht an echten Spielzeiten geeicht. Tipps und „Prüfen“ rechnen alle erreichbaren Stellungen durch. Sie erkennen darum jede Sackgasse und führen dorthin zurück, wo es noch aufging.
 
@@ -84,7 +84,7 @@ npm run generate:games daynight 160   # Vorrat für „Tag & Nacht“
 npm run generate:games cargo 300      # Vorrat für „Frachtraum“
 ```
 
-Jedes Spiel besteht aus Regeln und Löser (`js/games/orbit.js`), Oberfläche (`orbit-play.js`) und Vorrat (`orbit-pool.js`). Rahmen, Speichern, Tipps und Vergleich mit Freunden sind für alle gleich. Die Bilder für „Fernrohr“ macht `tools/pictures.py` aus Noto Emoji.
+Jedes Spiel besteht aus Regeln und Löser (`js/games/orbit.js`), Oberfläche (`orbit-play.js`) und Vorrat (`orbit-pool.js`). Rahmen, Speichern, Tipps und Vergleich mit Freunden sind für alle gleich. Die Bilder für „Fernrohr“ macht `tools/pictures.py` aus Noto Emoji, `tools/pick-pictures.mjs` wählt sie nach Aufwand aus und lässt passende an ihrem Platz.
 
 ## Hinweis
 

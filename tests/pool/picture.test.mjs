@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FULL, BLANK, OPEN, SIZES, decode, isSolved, runs, solve, squeeze } from '../../js/games/picture.js';
 import pool from '../../js/games/picture-pool.js';
+import { EFFORT, effort, fits } from '../../tools/picture-effort.mjs';
 import { makeRandom } from '../../tools/generator.mjs';
 
 test('Fernrohr: jedes Bild geht Reihe für Reihe auf', () => {
@@ -20,6 +21,19 @@ test('Fernrohr: jedes Bild geht Reihe für Reihe auf', () => {
       }
     }
   }
+});
+
+test('Fernrohr: Die Stufen überschneiden sich im Aufwand nicht', () => {
+  const bands = Object.values(EFFORT);
+  for (let k = 1; k < bands.length; k++) assert.equal(bands[k][0], bands[k - 1][1]);
+  for (const [level, list] of Object.entries(pool)) {
+    for (const entry of list) assert.ok(fits(level, decode(entry, SIZES[level])), `${level} ${entry.split('|')[0]}`);
+    // Gespiegelt, wie es im zweiten Jahr der Tagesrätsel vorkommt, ist ein Bild gleich schwer.
+    const [first] = list;
+    assert.ok(Math.abs(effort(decode(first, SIZES[level], true)) - effort(decode(first, SIZES[level]))) < 1e-9);
+  }
+  // Ob die Diagonale so oder so liegt, bleibt offen. Das geht nicht ohne Raten auf.
+  assert.equal(effort({ n: 2, clues: [[1], [1], [1], [1]] }), Infinity);
 });
 
 test('Fernrohr: Reihenlogik stimmt mit vollständigem Ausprobieren überein', () => {

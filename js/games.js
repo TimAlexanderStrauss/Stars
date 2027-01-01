@@ -108,10 +108,10 @@ export const GAMES = [
     library: picture.library,
     mini: picture.mini,
     levels: {
-      leicht: '8 × 8 Felder',
-      mittel: '10 × 10 Felder',
-      schwer: '12 × 12 Felder',
-      experte: '15 × 15 Felder',
+      leicht: '8 × 8, geht flott auf',
+      mittel: '10 × 10, etwas suchen',
+      schwer: '12 × 12, genauer hinsehen',
+      experte: '15 × 15, gut versteckte Schritte',
     },
     help: `
       <p>Fülle Felder, bis ein Bild erscheint. Die Zahlen am Rand nennen für jede Zeile und Spalte die <b>Längen der gefüllten Blöcke, in dieser Reihenfolge</b>. Zwischen zwei Blöcken bleibt mindestens ein Feld leer.</p>
